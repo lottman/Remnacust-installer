@@ -836,11 +836,17 @@ def node_env(secret, number):
     return f"NODE_PORT={number}\nSECRET_KEY='{secret}'\n"
 
 
+SELFSTEAL_HTTPS_PORT = 9443
+
+
 def wait_node_https(state, timeout=20):
-    if state.get('nodeSiteMode') != 'standalone':
+    if state.get('nodeSiteMode') == 'standalone':
+        number = port(state['nodeSitePort'])
+    elif state.get('nodeSiteMode') == 'selfsteal' and state.get('nodeSelfstealPort') == SELFSTEAL_HTTPS_PORT:
+        number = SELFSTEAL_HTTPS_PORT
+    else:
         return
     hostname = domain(state['nodeDomain'])
-    number = port(state['nodeSitePort'])
     certificate = Path(state['directory']) / 'certs/fullchain.pem'
     if certificate.is_symlink() or not 0 < certificate.stat().st_size <= 131072:
         fail('Небезопасный файл сертификата HTTPS-сайта')
@@ -868,12 +874,15 @@ def wait_node_https(state, timeout=20):
     fail('HTTPS-сайт не подтвердил готовность; проверьте порт, сертификат и журнал node-nginx')
 
 
-def nginx_config(hostname, site_port=None):
+def nginx_config(hostname, site_port=None, *, selfsteal_tcp=True):
     hostname = domain(hostname)
-    public = '' if site_port is None else f'    listen 0.0.0.0:{port(site_port)} ssl;\n    listen [::]:{port(site_port)} ssl;\n'
+    if site_port is not None:
+        tcp = f'    listen 0.0.0.0:{port(site_port)} ssl;\n    listen [::]:{port(site_port)} ssl;\n'
+    else:
+        tcp = f'    listen 127.0.0.1:{SELFSTEAL_HTTPS_PORT} ssl;\n' if selfsteal_tcp else ''
     return f'''server {{
     listen unix:/var/lib/remnacust/run/nginx.sock ssl proxy_protocol;
-{public}    server_name {hostname};
+{tcp}    server_name {hostname};
     ssl_certificate /var/lib/remnacust/tls/fullchain.pem;
     ssl_certificate_key /var/lib/remnacust/tls/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
@@ -1055,6 +1064,8 @@ def fresh(component, directory, project, image, hostname='', number='3000', prox
         values = [port(value) for value in (number, node_site_port, node_inbound_port)]
         if len(set(values)) != 3:
             fail('Порты API, сайта и входа Xray должны отличаться')
+    if component == 'node' and node_domain and node_site_mode == 'selfsteal' and port(number) == SELFSTEAL_HTTPS_PORT:
+        fail(f'Порт {SELFSTEAL_HTTPS_PORT} зарезервирован для локального HTTPS Selfsteal. Выберите другой порт API ноды.')
     if panel_net_admin and component != 'panel':
         fail('Выбор NET_ADMIN панели доступен только для новой панели')
     directory = Path(directory).resolve()
@@ -1130,6 +1141,8 @@ def fresh(component, directory, project, image, hostname='', number='3000', prox
             state['applications'].append('remnawave-subscription-page')
     else:
         state.update(nodeSiteMode=node_site_mode, nodeSitePort=port(node_site_port), nodeInboundPort=port(node_inbound_port))
+        if node_domain and node_site_mode == 'selfsteal':
+            state['nodeSelfstealPort'] = SELFSTEAL_HTTPS_PORT
     return result, state
 
 

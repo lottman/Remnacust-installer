@@ -10,7 +10,7 @@ Selection happens once. Restarting, updating the node or renewing its certificat
 
 Use `install-node --node-domain DOMAIN` or enter the domain in the interactive installation. Confirm the domain and choose a certificate method. No theme selection is required.
 
-For direct selfsteal, point the domain at the node IP in DNS-only mode, without a TLS-terminating CDN. Xray accepts the public connection and forwards ordinary HTTPS requests to local Nginx. The installer uses `/var/lib/remnacust/run/nginx.sock` with TLS and PROXY protocol; the profile's `target` and `xver` must match. Installing the website does not create or modify an inbound in the panel. Public HTTPS requires a matching running Xray profile.
+For direct selfsteal, point the domain at the node IP in DNS-only mode, without a TLS-terminating CDN. Xray accepts the public connection and forwards HTTPS requests to local Nginx. For new selfsteal installations, use `target: "127.0.0.1:9443"` and `xver: 0` in the Xray profile. The existing `/var/lib/remnacust/run/nginx.sock` with `xver: 1` is also supported. The installer verifies local HTTPS against the site's certificate. Configure the Xray profile in the panel.
 
 ### Standalone HTTPS and a cascade
 
@@ -24,7 +24,7 @@ For HTTPS on 443 and REALITY on 8443, configure the panel profile with inbound p
 
 The selected inbound port is saved and displayed in the installation instructions. Existing panel profiles are not rewritten. The `--port` option controls the node API port.
 
-Automation options are `--node-site-mode standalone`, `--node-site-port 443` and `--node-inbound-port 8443`. Use `--node-site-mode selfsteal` for the Unix-only arrangement. Updates preserve the mode and ports. Use `change-domain --component node` with these options to change an existing node; the domain can remain the same.
+Automation options are `--node-site-mode standalone`, `--node-site-port 443` and `--node-inbound-port 8443`. In `--node-site-mode selfsteal`, TCP 9443 is reserved for loopback HTTPS. Updates preserve the node's mode and Nginx configuration. To enable the listener on an older managed Unix-only site, run `change-domain --component node --domain YOUR_DOMAIN --node-site-mode selfsteal` with the current installer. You can keep the current domain.
 
 Standalone readiness checks make a real local HTTPS request, verifying the domain and installed certificate. A failed check during a mode change triggers rollback of the website configuration.
 

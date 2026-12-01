@@ -106,22 +106,28 @@ def _safe(path, directory=None):
     return path
 
 
-def _mkdir(path):
+def _mkdir(path, exact_mode=False):
     path = _safe(path, True)
     for candidate in reversed([path, *path.parents]):
         if not candidate.exists():
-            _make_directory(candidate, 0o755)
+            _make_directory(candidate, 0o755, exact_mode=exact_mode)
         if candidate != Path(candidate.anchor):
             _safe(candidate, True)
     return path
 
 
-def _make_directory(path, mode):
+def _make_directory(path, mode, exact_mode=False):
     with _parent(path) as parent:
         if parent is None:
             path.mkdir(mode=mode)
         else:
             os.mkdir(path.name, mode=mode, dir_fd=parent)
+            if exact_mode:
+                descriptor = os.open(path.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+                try:
+                    os.fchmod(descriptor, mode)
+                finally:
+                    os.close(descriptor)
     _safe(path, True)
 
 
@@ -265,6 +271,8 @@ def _write(path, data, mode=0o600):
     with os.fdopen(_open(path, flags, mode), 'wb') as stream:
         stream.write(data)
         stream.flush()
+        if os.name == 'posix':
+            os.fchmod(stream.fileno(), mode)
         os.fsync(stream.fileno())
 
 
@@ -678,10 +686,10 @@ def install_site(deployment, domain, template='random', replace=False, backup_ro
         files = _render(rows[selected], domain)
         token = uuid.uuid4().hex
         stage = _safe(deployment / ('.node-site-stage-' + token), True)
-        _make_directory(stage, 0o755)
+        _make_directory(stage, 0o755, exact_mode=True)
         for name, content in files.items():
             target = stage / name
-            _mkdir(target.parent)
+            _mkdir(target.parent, exact_mode=True)
             _write(target, content.encode('utf-8'), mode=0o644)
         for folder in sorted({stage, *(path.parent for path in stage.rglob('*'))}, key=lambda path: len(path.parts), reverse=True):
             _sync(folder)

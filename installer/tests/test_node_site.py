@@ -98,6 +98,19 @@ class NodeSiteTests(unittest.TestCase):
         self.assertNotIn('{{DOMAIN}}', first['about/index.html'])
         self.assertEqual(set(first), set(self.data['sites'][3]['files']))
 
+    @unittest.skipUnless(os.name == 'posix', 'requires POSIX modes')
+    def test_installer_umask_keeps_generated_site_readable_and_manifest_private(self):
+        previous = os.umask(0o077)
+        try:
+            self.install(template='site-3')
+        finally:
+            os.umask(previous)
+        website = self.deploy / 'www'
+        self.assertEqual(website.stat().st_mode & 0o777, 0o755)
+        for path in website.rglob('*'):
+            self.assertEqual(path.stat().st_mode & 0o777, 0o755 if path.is_dir() else 0o644)
+        self.assertEqual((self.deploy / self.module.STATE_NAME).stat().st_mode & 0o777, 0o600)
+
     def test_catalog_bytes_are_bounded_inclusively_and_utf8_only(self):
         path = self.helper / 'node_site_catalog.py'
         original = json.dumps(self.data, ensure_ascii=False)

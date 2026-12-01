@@ -1,5 +1,5 @@
 {
-  "entry_sha256": "ea57f1992ac38bc8e3a0eafddcf34794c8b8d454f03375499aa476859ebb6216",
+  "entry_sha256": "272e4b07f3ae91f18828c471ff93bdb360dd7235e74eb7f65ca18f84175c094c",
   "files": {
     "LICENSE": {
       "bytes": 33878,
@@ -30,8 +30,8 @@
       "sha256": "dce0cb295fcfac38a5c08698078b0076b11ebfc562d00a80804ac077bb7795c5"
     },
     "management.py": {
-      "bytes": 34267,
-      "sha256": "52d5cf39a4f9754db8623794dc18652fce59b381827253a1efac6c0d23bf2550"
+      "bytes": 35022,
+      "sha256": "3d12afe8350b1e291210ba620db6f309183314fd8ad62acda13dbd8bc606d208"
     },
     "marzban.py": {
       "bytes": 14142,
@@ -42,8 +42,8 @@
       "sha256": "bd1c96e9785ed5a59798683b8ffb8cb8fd171c67d8af7635ce3101cd66a01159"
     },
     "node_site.py": {
-      "bytes": 33741,
-      "sha256": "bf4488a34280d7c69ff7e60b5323e9a34358b39521b142c8a4db55452c4d0347"
+      "bytes": 34181,
+      "sha256": "eb775f69b3dd77c5973e7f4755cd171b769f1a153b15be09ef800c8e4a30cda4"
     },
     "node_site_catalog.py": {
       "bytes": 562975,
@@ -54,8 +54,8 @@
       "sha256": "d9d1d35c135c65446c44e54afe65705e1ded4f915e7dcdd218e940183721e9d0"
     },
     "runtime.py": {
-      "bytes": 94506,
-      "sha256": "2405cd12883823e61deba5158edf31cf30002c18ad327f38edec234afe35ff9a"
+      "bytes": 95238,
+      "sha256": "f479bada4f19155558f553a30cc4d12e76b74bdd9374dd8eef6f59e7bf9b5900"
     },
     "stable_entry.py": {
       "bytes": 411,
@@ -95,5 +95,5 @@
     }
   },
   "schema": 1,
-  "version": "1.2.180"
+  "version": "1.2.181"
 }

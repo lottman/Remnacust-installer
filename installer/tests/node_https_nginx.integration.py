@@ -14,8 +14,8 @@ with tempfile.TemporaryDirectory(prefix='rc-public-https-') as temporary:
     fixture = module['Fixture'](Path(temporary))
     try:
         fixture.site.install_site(fixture.deploy, module['HOSTNAME'])
-        for port in (443, 4433):
-            (fixture.root / 'server.conf').write_text(fixture.runtime.nginx_config(module['HOSTNAME'], port))
+        for mode, port in (('standalone', 443), ('standalone', 4433), ('selfsteal', 9443)):
+            (fixture.root / 'server.conf').write_text(fixture.runtime.nginx_config(module['HOSTNAME'], port if mode == 'standalone' else None))
             identifier = fixture.start()
             connection = fixture.ready()
             fixture.request(connection, '/')
@@ -24,11 +24,15 @@ with tempfile.TemporaryDirectory(prefix='rc-public-https-') as temporary:
             assert inspected['HostConfig']['NetworkMode'] == 'none'
             assert not inspected['HostConfig'].get('PortBindings')
             pid = str(inspected['State']['Pid'])
+            if mode == 'selfsteal':
+                listeners = fixture.command('nsenter', '-t', pid, '-n', 'ss', '-lntH', 'sport = :9443')
+                assert [line.split()[3] for line in listeners.splitlines()] == ['127.0.0.1:9443']
             content = fixture.command('nsenter', '-t', pid, '-n', 'curl', '--fail', '--silent', '--show-error', '--noproxy', '*', '--max-time', '5', '--cacert', str(fixture.certs / 'fullchain.pem'), '--resolve', f'{module["HOSTNAME"]}:{port}:127.0.0.1', f'https://{module["HOSTNAME"]}:{port}/')
             assert content.encode() == (fixture.deploy / 'www/index.html').read_bytes().strip()
-            state = json.dumps({'directory': str(fixture.root), 'nodeDomain': module['HOSTNAME'], 'nodeSiteMode': 'standalone', 'nodeSitePort': port})
+            state = json.dumps({'directory': str(fixture.root), 'nodeDomain': module['HOSTNAME'], 'nodeSiteMode': mode,
+                                ('nodeSitePort' if mode == 'standalone' else 'nodeSelfstealPort'): port})
             fixture.command('nsenter', '-t', pid, '-n', sys.executable, '-c', 'import sys,json;sys.path.insert(0,sys.argv[1]);import runtime;runtime.wait_node_https(json.loads(sys.argv[2]))', str(source / 'installer'), state)
             fixture.stop(identifier)
-        print('PASS standalone HTTPS on 443 and 4433 with verified hostname/CA, retained Unix PROXY path, no host ports/network')
+        print('PASS standalone HTTPS on 443 and 4433 and selfsteal on loopback 9443 with verified TLS and retained Unix PROXY path')
     finally:
         fixture.cleanup()

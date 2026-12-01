@@ -295,9 +295,16 @@ def prepare(root, component, hostname, page_id=None, tls_method=None, site_mode=
             unit['running'][proxy] = bool(current and current.get('State', {}).get('Running'))
     unit['proxy'] = proxy
     proxy_path = directory / ('nginx.conf' if component == 'node' else 'Caddyfile')
-    if component == 'node' and (unit.get('addedProxy') or site_mode is not None):
-        if not unit.get('addedProxy') and safe_file(proxy_path).read_text() != runtime.nginx_config(old, state.get('nodeSitePort', 443) if state.get('nodeSiteMode') == 'standalone' else None):
-            raise ManagementError('Конфигурация Nginx изменена вручную; смените её порты вручную или восстановите управляемый вариант')
+    configure_node_site = component == 'node' and (unit.get('addedProxy') or site_mode is not None)
+    if configure_node_site:
+        if not unit.get('addedProxy'):
+            previous_port = state.get('nodeSitePort', 443) if state.get('nodeSiteMode') == 'standalone' else None
+            previous = safe_file(proxy_path).read_text()
+            if previous not in (runtime.nginx_config(old, previous_port),
+                                runtime.nginx_config(old, previous_port, selfsteal_tcp=False)):
+                raise ManagementError('Конфигурация Nginx изменена вручную; смените её порты вручную или восстановите управляемый вариант')
+        if mode == 'selfsteal' and runtime.port(state['apiPort']) == runtime.SELFSTEAL_HTTPS_PORT:
+            raise ManagementError(f'Порт {runtime.SELFSTEAL_HTTPS_PORT} зарезервирован для локального HTTPS Selfsteal. Выберите другой порт API ноды.')
         text = runtime.nginx_config(hostname, https_port if mode == 'standalone' else None)
     else:
         text = proxy_text(safe_file(proxy_path).read_text(), old, hostname, 'nginx' if component == 'node' else 'caddy')
@@ -315,6 +322,10 @@ def prepare(root, component, hostname, page_id=None, tls_method=None, site_mode=
     elif component == 'node':
         updated['nodeDomain'] = hostname
         updated.update(nodeSiteMode=mode, nodeSitePort=https_port, nodeInboundPort=xray_port)
+        if mode == 'selfsteal' and configure_node_site:
+            updated['nodeSelfstealPort'] = runtime.SELFSTEAL_HTTPS_PORT
+        elif mode == 'standalone':
+            updated.pop('nodeSelfstealPort', None)
         updated['extraServices'] = unit['state'].get('extraServices', [])
         if unit.get('addedProxy'):
             updated['ownedServices'] = list(dict.fromkeys([*state.get('ownedServices', state['applications']), 'node-nginx']))

@@ -22,7 +22,42 @@ class ManagementTests(unittest.TestCase):
         self.assertIn('listen [::]:4433 ssl;', config)
         self.assertIn('listen unix:/var/lib/remnacust/run/nginx.sock ssl proxy_protocol;', config)
         self.assertNotIn('4433 ssl proxy_protocol', config)
+        self.assertNotIn(':9443', config)
         with self.assertRaises(ValueError): runtime.nginx_config('edge.example.test', '443;bad')
+
+    def test_selfsteal_uses_private_tcp_and_retains_unix_proxy_protocol(self):
+        config, state = runtime.fresh('node', self.root / 'node', 'nodefixture', 'node:fixture', node_domain='edge.example.test')
+        self.assertEqual(state['nodeSelfstealPort'], 9443)
+        self.assertEqual(config['services']['node-nginx']['network_mode'], 'host')
+        rendered = runtime.nginx_config('edge.example.test')
+        self.assertEqual([line.strip() for line in rendered.splitlines() if line.strip().startswith('listen ')], [
+            'listen unix:/var/lib/remnacust/run/nginx.sock ssl proxy_protocol;',
+            'listen 127.0.0.1:9443 ssl;',
+        ])
+        with self.assertRaisesRegex(ValueError, '9443'):
+            runtime.fresh('node', self.root / 'node', 'nodefixture', 'node:fixture', number='9443', node_domain='edge.example.test')
+        _, node_only = runtime.fresh('node', self.root / 'node', 'nodefixture', 'node:fixture', number='9443')
+        self.assertNotIn('nodeSelfstealPort', node_only)
+
+    def test_existing_managed_unix_site_can_enable_loopback_without_opening_firewall(self):
+        directory = self.root / 'node'; directory.mkdir()
+        record = self.root / 'registry/node.json'
+        config, state = runtime.fresh('node', directory, 'nodefixture', 'node:fixture', node_domain='edge.example.test')
+        state.pop('nodeSelfstealPort')
+        path = directory / 'nginx.conf'
+        old = runtime.nginx_config('edge.example.test', selfsteal_tcp=False)
+        runtime.write(path, old)
+        runtime.write(directory / 'docker-compose.yml', config)
+        runtime.write(record, state)
+        runtime.wait_node_https(state, timeout=0)
+        plan = runtime.load(manage.prepare(self.root, 'node', 'edge.example.test', site_mode='selfsteal'))
+        self.assertEqual(plan['records'][str(record)]['nodeSelfstealPort'], 9443)
+        self.assertEqual(plan['files'][str(path)]['after'], runtime.nginx_config('edge.example.test'))
+        self.assertNotIn('siteFirewall', plan)
+        self.assertEqual(path.read_text(), old)
+        runtime.write(path, old + '\n# custom\n')
+        with self.assertRaisesRegex(ValueError, 'Nginx'):
+            manage.prepare(self.root, 'node', 'edge.example.test', site_mode='selfsteal')
 
     def test_standalone_ports_are_recorded_and_must_be_distinct(self):
         directory = self.root / 'node'; directory.mkdir()

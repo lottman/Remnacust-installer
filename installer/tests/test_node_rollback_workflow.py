@@ -62,6 +62,20 @@ node_application_ready(){ failed=true; return 1; }
 if wait_ready; then exit 42; fi''')
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_node_readiness_supplies_s6_command_path_and_preserves_probe_arguments(self):
+        result = self.shell('''COMPONENT=node; NODE_CORE_REQUIRED=true
+get(){ printf remnanode; }
+docker(){
+    [[ $1 == exec && $2 == fixture && $3 == sh && $4 == -c ]] || return 42
+    local script=${5/'exec /command/with-contenv'/check_contenv}
+    sh -c 'check_contenv(){
+        [ "${PATH%%:*}" = /command ] && [ "$#" -eq 4 ] &&
+        [ "$1" = node ] && [ "$2" = -e ] && [ "$4" = true ]
+    }; '"$script" "${@:6}"
+}
+node_application_ready fixture remnanode''')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_incomplete_snapshot_never_recreates_the_original_private_container_layer(self):
         for running, unavailable, corrupt in ((True, False, False), (False, False, False),
                                                (True, True, False), (True, False, True)):

@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 umask 077
 export PYTHONDONTWRITEBYTECODE=1
-HELPER_BUNDLE_SHA256='e9892661e22af5b99d84206217ba8ef68bc056c5de00677ec1a5c18cd2c8012a'
+HELPER_BUNDLE_SHA256='74f782dd229058ab748a396dc9e06976914d175a159a0863b9b399b8b3243635'
 ENTRY_SCRIPT_PATH="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/${BASH_SOURCE[0]##*/}"
 HELPER_ROOT='' HELPER_ENTRY='' INSTALLED_HELPER_ROOT=''
 
@@ -168,7 +168,7 @@ Remnacust · installer.sh
   --project-name NAME       Имя новой установки Compose
   --domain DOMAIN           Домен установки / новый домен для change-domain
   --net-admin               Добавить NET_ADMIN новой панели или устанавливаемой/обновляемой ноде
-  --node-site-mode          standalone (отдельный HTTPS) или selfsteal (сокет за Xray)
+  --node-site-mode          standalone (отдельный HTTPS) или selfsteal (локальный HTTPS за Xray)
   --node-site-port          Порт отдельного HTTPS-сайта (по умолчанию 443)
   --node-inbound-port       Порт входа Xray для настройки профиля панели (по умолчанию 8443)
   --no-net-admin            Новая панель/нода без NET_ADMIN; при обновлении включённое право сохраняется
@@ -878,7 +878,7 @@ panel_processes_ready() {
 node_application_ready() {
     local id=$1 service=$2
     [[ $COMPONENT == node && $service == "$(get mainService)" ]] || return 0
-    docker exec "$id" /command/with-contenv node -e '
+    docker exec "$id" sh -c 'export PATH="/command:$PATH"; exec /command/with-contenv "$@"' sh node -e '
 const fs=require("node:fs"),{execFileSync}=require("node:child_process");
 function coreReady(){
  const selected="/var/lib/remnawave/core-manager/state.json";
@@ -1001,7 +1001,7 @@ find_existing() {
 import json,sys
 p=sys.argv[1];new=json.load(open(p));old=json.load(open(sys.argv[2]))
 if new['project']==old['project'] and new['directory']==old['directory']:
- for key in ['nodeDomain','nodeSiteMode','nodeSitePort','nodeInboundPort','panelDomain','proxy','apiPort','extraServices','version','image','ownedServices','tls','subscriptionUrls','subscriptionPage','subscriptionPort','subscriptionTokenUuid','subscriptionMigration','composeEntryPoint']:
+ for key in ['nodeDomain','nodeSiteMode','nodeSitePort','nodeInboundPort','nodeSelfstealPort','panelDomain','proxy','apiPort','extraServices','version','image','ownedServices','tls','subscriptionUrls','subscriptionPage','subscriptionPort','subscriptionTokenUuid','subscriptionMigration','composeEntryPoint']:
   if key in old and (key != 'apiPort' or key not in new) and (key != 'composeEntryPoint' or old[key] in new.get('composeFiles',[])):new[key]=old[key]
  json.dump(new,open(p,'w'),indent=2)
 PY
@@ -3013,6 +3013,10 @@ deploy() {
         [[ -z $PANEL_IP ]] || installation_validation+=(--key "$PANEL_IP")
         helper validate "${installation_validation[@]}"
         port_free "$PORT"
+        if [[ $COMPONENT == node && -n $NODE_DOMAIN && $NODE_SITE_MODE == selfsteal ]]; then
+            ((10#$PORT != 9443)) || die 'Порт 9443 зарезервирован для локального HTTPS Selfsteal. Выберите другой порт API ноды.'
+            port_free 9443
+        fi
         if [[ $COMPONENT == panel ]] && $SUBSCRIPTION_PAGE; then
             SUBSCRIPTION_PORT=$(choose_subscription_port "$SUBSCRIPTION_PORT" "$PORT") || return $?
         fi
@@ -3104,7 +3108,7 @@ PY
         step 'Запуск обновлённых приложений' start_selected_apps
     fi
     step 'Проверка готовности приложений' wait_ready
-    if [[ $COMPONENT == node && " ${START_APPS[*]} " == *" $(get mainService) "* ]] && python3 -c 'import json,sys;sys.exit(json.load(open(sys.argv[1])).get("nodeSiteMode")!="standalone")' "$STATE"; then
+    if [[ $COMPONENT == node && " ${START_APPS[*]} " == *' node-nginx '* ]] && python3 -c 'import json,sys;s=json.load(open(sys.argv[1]));sys.exit(s.get("nodeSiteMode")!="standalone" and not s.get("nodeSelfstealPort"))' "$STATE"; then
         step 'Проверка HTTPS-сайта' helper node-https --state "$STATE"
     fi
     if [[ $COMPONENT == node ]] && $NODE_NET_ADMIN; then
@@ -3257,6 +3261,8 @@ PY
             site_port=$(get nodeSitePort); inbound_port=$(get nodeInboundPort)
             completion_row 'HTTPS-сайт:' "https://$node_domain:$site_port/"
             completion_row 'Вход Xray в панели:' "TCP $inbound_port — задайте этот порт в профиле"
+            completion_row 'REALITY target:' "127.0.0.1:$site_port · xver: 0"
+        elif site_port=$(get nodeSelfstealPort 2>/dev/null) && [[ -n $site_port ]]; then
             completion_row 'REALITY target:' "127.0.0.1:$site_port · xver: 0"
         fi
         if [[ $ACTION == install-node ]]; then completion_row 'Ключ ноды:' "$directory/.env · SECRET_KEY"
