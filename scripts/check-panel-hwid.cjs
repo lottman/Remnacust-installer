@@ -238,8 +238,12 @@ async function main() {
     assert.equal(savedSettings.hwidSettings.fallbackDeviceLimit, 999);
     try {
         assert.equal((await request('/api/hwid/devices', 'GET', undefined, false)).status, 401);
+        const setupCommand = '/opt/app/dist/admin-setup-token.js';
+        const setupToken = require('node:fs').existsSync(setupCommand)
+            ? require('node:child_process').execFileSync(process.execPath, [setupCommand], { encoding: 'utf8' }).trim()
+            : undefined;
         const registration = await request('/api/auth/register', 'POST', {
-            username: 'hwid_fixture_admin', password: 'Aa1' + crypto.randomBytes(24).toString('hex'),
+            username: 'hwid_fixture_admin', password: 'Aa1' + crypto.randomBytes(24).toString('hex'), setupToken,
         }, false);
         assert.equal(registration.status, 201);
         token = registration.body.response.accessToken;

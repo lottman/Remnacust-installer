@@ -32,7 +32,11 @@ async function api(route, method = 'GET', body, token) {
 async function prepare() {
     assert.equal(await db.users.count(), 0, 'Gateway fixture requires an empty user database');
     assert.equal(await db.admin.count(), 0, 'Gateway fixture requires an empty administrator database');
-    const registered = await api('auth/register', 'POST', { username: 'gateway_fixture_admin', password: 'Aa1' + crypto.randomBytes(24).toString('hex') });
+    const setupCommand = '/opt/app/dist/admin-setup-token.js';
+    const setupToken = fs.existsSync(setupCommand)
+        ? require('node:child_process').execFileSync(process.execPath, [setupCommand], { encoding: 'utf8' }).trim()
+        : undefined;
+    const registered = await api('auth/register', 'POST', { username: 'gateway_fixture_admin', password: 'Aa1' + crypto.randomBytes(24).toString('hex'), setupToken });
     assert.equal(registered.status, 201);
     const admin = registered.body.response.accessToken;
     const main = (await api('subscription-domains', 'GET', undefined, admin)).body.response.find(row => row.isDefault);
