@@ -98,8 +98,12 @@ const crypto = require('node:crypto');
     } finally { await prisma.$disconnect(); }
     const headers = {'Content-Type':'application/json', 'X-Forwarded-Proto':'https',
         'X-Forwarded-For':'127.0.0.1', 'X-Remnawave-Client-Type':'browser'};
+    const setupCommand = '/opt/app/dist/admin-setup-token.js';
+    const setupToken = require('node:fs').existsSync(setupCommand)
+        ? require('node:child_process').execFileSync(process.execPath, [setupCommand], {encoding:'utf8'}).trim()
+        : undefined;
     const register = await fetch('http://127.0.0.1:3000/api/auth/register', {method:'POST',headers,
-        body:JSON.stringify({username:'fixture_admin',password:'Aa1'+crypto.randomBytes(24).toString('hex')})});
+        body:JSON.stringify({username:'fixture_admin',password:'Aa1'+crypto.randomBytes(24).toString('hex'),setupToken})});
     assert.equal(register.status, 201, 'Temporary administrator registration failed');
     const token = (await register.json()).response.accessToken;
     const response = await fetch('http://127.0.0.1:3000/api/users', {method:'POST',
