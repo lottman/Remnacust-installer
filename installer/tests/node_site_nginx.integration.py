@@ -96,17 +96,18 @@ class Fixture:
             if args[0] == 'docker':
                 self.docker_seconds += time.monotonic() - started
 
-    def start(self):
+    def start(self, *, image_config=False):
         self.sequence += 1
         name = 'remnacust-site-' + self.token + '-' + str(self.sequence)
         self.pending.add(name)
         mounts = [
-            (self.root / 'nginx.conf', '/etc/nginx/nginx.conf', True),
             (self.root / 'server.conf', '/etc/nginx/conf.d/default.conf', True),
             (self.deploy / 'www', '/usr/share/nginx/html', True),
             (self.certs, '/var/lib/remnacust/tls', True),
             (self.run, '/var/lib/remnacust/run', False),
         ]
+        if not image_config:
+            mounts.insert(0, (self.root / 'nginx.conf', '/etc/nginx/nginx.conf', True))
         args = ['docker', 'run', '-d', '--pull', 'never', '--network', 'none',
                 '--name', name, '--label', 'remnacust.node-site-test=' + self.token,
                 '--entrypoint', 'nginx']

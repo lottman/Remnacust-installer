@@ -8,7 +8,7 @@ Selection happens once. Restarting, updating the node or renewing its certificat
 
 ## Installation
 
-Use `install-node --node-domain DOMAIN` or enter the domain in the interactive installation. Confirm the domain and choose a certificate method. No theme selection is required.
+Use `install-node --node-domain DOMAIN` or enter the domain in the interactive installation. For a new installation, pressing Enter selects local selfsteal. Select the public HTTPS option to listen on all interfaces. Confirm the domain and choose a certificate method. No theme selection is required.
 
 For direct selfsteal, point the domain at the node IP in DNS-only mode, without a TLS-terminating CDN. Xray accepts the public connection and forwards HTTPS requests to local Nginx. For new selfsteal installations, use `target: "127.0.0.1:9443"` and `xver: 0` in the Xray profile. The existing `/var/lib/remnacust/run/nginx.sock` with `xver: 1` is also supported. The installer verifies local HTTPS against the site's certificate. Configure the Xray profile in the panel.
 

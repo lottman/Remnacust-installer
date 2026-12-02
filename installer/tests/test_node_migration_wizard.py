@@ -101,11 +101,33 @@ class NodeMigrationWizardTests(unittest.TestCase):
                 ('Настроить TLS/XHTTP на ноде? y/n [n]: ', 'y\n'),
                 ('Домен ноды: ', 'edge.example.com\n'),
                 ('Использовать домен edge.example.com? y/n [y]: ', '\n'),
-                ('Режим сайта [1]: ', '\n'),
+                ('Режим сайта [2]: ', '1\n'),
                 ('Порт HTTPS-сайта [443]: ', '4433\n'),
                 ('Порт входа Xray в профиле панели [8443]: ', '8444\n')])
             self.assertEqual(code, 0, output)
             self.assertIn('PORTS=7289|standalone|4433|8444', output)
+
+    def test_interactive_install_defaults_to_loopback_selfsteal(self):
+        for action in ('install-node', 'migrate-remnawave-node'):
+            command = self.command() + (f'ACTION={action}; NODE_SITE_MODE=""; NODE_DOMAIN=edge.example.com; '
+                                        'node_site_wizard; printf "MODE=%s" "$NODE_SITE_MODE"')
+            code, output = self.terminal(command, [('Режим сайта [2]: ', '\n')])
+            self.assertEqual(code, 0, output)
+            self.assertIn('MODE=selfsteal', output)
+            self.assertNotIn('Порт HTTPS-сайта [', output)
+
+    def test_existing_standalone_remains_the_default_during_migration(self):
+        state = {'apiPort': 7289, 'nodeDomain': 'edge.example.com', 'nodeSiteMode': 'standalone',
+                 'nodeSitePort': 4433, 'nodeInboundPort': 8444}
+        command = self.command(state) + (
+            'NODE_DOMAIN=edge.example.com; PORT=7289; node_site_wizard; '
+            'printf "MODE=%s|%s|%s" "$NODE_SITE_MODE" "$NODE_SITE_PORT" "$NODE_INBOUND_PORT"')
+        code, output = self.terminal(command, [
+            ('Режим сайта [1]: ', '\n'),
+            ('Порт HTTPS-сайта [4433]: ', '\n'),
+            ('Порт входа Xray в профиле панели [8444]: ', '\n')])
+        self.assertEqual(code, 0, output)
+        self.assertIn('MODE=standalone|4433|8444', output)
 
     def test_rediscovery_preserves_site_ports_only_for_same_installation(self):
         deploy = self.root / 'deployment'

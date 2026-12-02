@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory(prefix='rc-public-https-') as temporary:
         fixture.site.install_site(fixture.deploy, module['HOSTNAME'])
         for mode, port in (('standalone', 443), ('standalone', 4433), ('selfsteal', 9443)):
             (fixture.root / 'server.conf').write_text(fixture.runtime.nginx_config(module['HOSTNAME'], port if mode == 'standalone' else None))
-            identifier = fixture.start()
+            identifier = fixture.start(image_config=True)
             connection = fixture.ready()
             fixture.request(connection, '/')
             connection.close()
@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory(prefix='rc-public-https-') as temporary:
             assert not inspected['HostConfig'].get('PortBindings')
             pid = str(inspected['State']['Pid'])
             if mode == 'selfsteal':
-                listeners = fixture.command('nsenter', '-t', pid, '-n', 'ss', '-lntH', 'sport = :9443')
+                listeners = fixture.command('nsenter', '-t', pid, '-n', 'ss', '-lntH')
                 assert [line.split()[3] for line in listeners.splitlines()] == ['127.0.0.1:9443']
             content = fixture.command('nsenter', '-t', pid, '-n', 'curl', '--fail', '--silent', '--show-error', '--noproxy', '*', '--max-time', '5', '--cacert', str(fixture.certs / 'fullchain.pem'), '--resolve', f'{module["HOSTNAME"]}:{port}:127.0.0.1', f'https://{module["HOSTNAME"]}:{port}/')
             assert content.encode() == (fixture.deploy / 'www/index.html').read_bytes().strip()

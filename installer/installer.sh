@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 umask 077
 export PYTHONDONTWRITEBYTECODE=1
-HELPER_BUNDLE_SHA256='fba40d76b5a045d72b14cad7132b3621fd4c169744b5045e2a8d2bf54f87026b'
+HELPER_BUNDLE_SHA256='265fe9d3ab89e032b1b6a3d4811f0cca97c9c70e30414c31585e177856e73bae'
 ENTRY_SCRIPT_PATH="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/${BASH_SOURCE[0]##*/}"
 HELPER_ROOT='' HELPER_ENTRY='' INSTALLED_HELPER_ROOT=''
 
@@ -2520,17 +2520,19 @@ tls_helper() {
 }
 node_site_wizard() {
     [[ -n $NODE_DOMAIN ]] || return 0
-    local choice
+    local choice default_mode=selfsteal default_choice=2
     if [[ -n $STATE && -f $STATE ]]; then
+        default_mode=$(python3 -c 'import json,sys;s=json.load(open(sys.argv[1]));print(s.get("nodeSiteMode","selfsteal") if s.get("nodeDomain") else "selfsteal")' "$STATE") || return $?
+        [[ $default_mode != standalone ]] || default_choice=1
         [[ -n $NODE_SITE_PORT ]] || NODE_SITE_PORT=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("nodeSitePort",443))' "$STATE") || return $?
         [[ -n $NODE_INBOUND_PORT ]] || NODE_INBOUND_PORT=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("nodeInboundPort",8443))' "$STATE") || return $?
     fi
     if [[ -z $NODE_SITE_MODE && -t 0 && ( $ACTION == install-node || $ACTION == migrate-remnawave-node ) ]] && ! $YES; then
-        printf '\n  Сайт ноды\n  1  Отдельный HTTPS-сайт\n  2  Selfsteal через Xray\n'
-        choice=$(ask 'Режим сайта' 1) || return $?
+        printf '\n  Сайт ноды\n  1  Публичный HTTPS-сайт (все интерфейсы)\n  2  Selfsteal через Xray (локальный HTTPS 127.0.0.1:9443)\n'
+        choice=$(ask 'Режим сайта' "$default_choice") || return $?
         case "$choice" in 1) NODE_SITE_MODE=standalone;; 2) NODE_SITE_MODE=selfsteal;; *) die 'Выберите 1 или 2';; esac
     fi
-    NODE_SITE_MODE=${NODE_SITE_MODE:-selfsteal}
+    NODE_SITE_MODE=${NODE_SITE_MODE:-$default_mode}
     [[ $NODE_SITE_MODE == selfsteal || $NODE_SITE_MODE == standalone ]] || die 'Режим сайта: selfsteal или standalone'
     if [[ $NODE_SITE_MODE == standalone ]]; then
         helper validate --port "${PORT:-2222}" >/dev/null || return $?
@@ -3255,10 +3257,11 @@ PY
         site_mode=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("nodeSiteMode","selfsteal"))' "$STATE")
         if [[ $site_mode == standalone ]]; then
             site_port=$(get nodeSitePort); inbound_port=$(get nodeInboundPort)
-            completion_row 'HTTPS-сайт:' "https://$node_domain:$site_port/"
+            completion_row 'Публичный HTTPS-сайт:' "https://$node_domain:$site_port/"
             completion_row 'Вход Xray в панели:' "TCP $inbound_port — задайте этот порт в профиле"
             completion_row 'REALITY target:' "127.0.0.1:$site_port · xver: 0"
         elif site_port=$(get nodeSelfstealPort 2>/dev/null) && [[ -n $site_port ]]; then
+            completion_row 'Локальный HTTPS Selfsteal:' "127.0.0.1:$site_port"
             completion_row 'REALITY target:' "127.0.0.1:$site_port · xver: 0"
         fi
         if [[ $ACTION == install-node ]]; then completion_row 'Ключ ноды:' "$directory/.env · SECRET_KEY"
