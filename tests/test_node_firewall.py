@@ -1055,7 +1055,10 @@ class PolicyValidation(unittest.TestCase):
                     ns(other, sys.executable, '-c', probe, address, str(port))
                 with self.assertRaises(subprocess.CalledProcessError):
                     ns(other, sys.executable, '-c', probe, address, '2222')
+                with self.assertRaises(subprocess.CalledProcessError):
+                    ns(other, 'ping', '-c', '1', '-W', '1', address)
             ns(panel, sys.executable, '-c', probe, '10.203.0.1', '2222')
+            ns(panel, 'ping', '-c', '1', '-W', '1', '10.203.0.1')
         finally:
             for proc in reversed(processes):
                 proc.terminate()

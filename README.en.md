@@ -81,7 +81,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/
 
 Panel installation asks separately whether to install the subscription website. Empty required answers are requested again; domain confirmation defaults to `y`. Automation must specify required inputs, `--yes` and `--subscription-page` or `--no-subscription-page`. Use `--proxy existing` for your own reverse proxy.
 
-When installing or migrating a node with `--panel-ip`, set `--node-public-tcp-ports 443,8443` if clients connect directly to those Xray TCP listeners. The installer opens only the listed client ports for IPv4 and IPv6. Management ports stay restricted to the panel address. Leave the client port list empty for a node behind a relay. Use `none` to remove previously saved exceptions.
+When installing or migrating a node with `--panel-ip`, set `--node-public-tcp-ports 443,8443` if clients connect directly to those Xray TCP listeners. The installer opens only the listed client ports for IPv4 and IPv6. Ping and management ports stay restricted to the panel address. Leave the client port list empty for a new node behind a relay. Use `none` to remove previously saved exceptions.
 
 A website can connect to a local or remote panel. Set `--panel-url`; enter the token privately or read it from `--panel-token-file` with permissions `0600`. Choose the subscription-page token preset rather than full access. Backend addresses and tokens must not appear in public client links.
 
