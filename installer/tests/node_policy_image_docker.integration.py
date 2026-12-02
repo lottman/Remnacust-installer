@@ -114,10 +114,10 @@ verify_node_image_policy
             bundle = root / 'main.js'
             bundle.write_text('remnacust-port-plan-delivery-v2')
             configuration['services']['node']['volumes'].extend([
-                str(boot) + ':/etc/s6-overlay/scripts/core-boot.cjs:ro', str(bundle) + ':/opt/app/dist/main.js:ro'])
+                str(boot.parent) + ':/etc/s6-overlay/scripts:ro', str(bundle) + ':/opt/app/dist/main.js:ro'])
             compose.write_text(json.dumps(configuration))
             result = probe()
-            assert result.returncode == 0, result.stderr
+            assert result.returncode == 0, result.stdout + result.stderr
             bundle.write_text('legacy Node bundle')
             assert probe().returncode != 0, 'A new boot script cannot hide an old application bundle'
             bundle.write_text('remnacust-port-plan-delivery-v2')
