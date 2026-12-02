@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 umask 077
 export PYTHONDONTWRITEBYTECODE=1
-HELPER_BUNDLE_SHA256='d1d64b129d574eff79a23f254930ffebbc32157b75b3b7effff7178001a2dff9'
+HELPER_BUNDLE_SHA256='1d1bb40dcd13c7abb25a2289710e68511cc3f87640fae67b6394019b518154e8'
 ENTRY_SCRIPT_PATH="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/${BASH_SOURCE[0]##*/}"
 HELPER_ROOT='' HELPER_ENTRY='' INSTALLED_HELPER_ROOT=''
 
@@ -20,7 +20,7 @@ PANEL_IPV6_MODE=auto PANEL_IPV6_MODE_SET=false
 NODE_NET_ADMIN=false
 NODE_NET_ADMIN_ADDED=false
 NODE_DOMAIN_CONFIRMED=''
-NODE_SITE_MODE='' NODE_SITE_PORT='' NODE_INBOUND_PORT=''
+NODE_SITE_MODE='' NODE_SITE_PORT='' NODE_INBOUND_PORT='' NODE_PUBLIC_TCP_PORTS=''
 NODE_MIGRATION_TLS=false
 NODE_CORE_REQUIRED=false
 ALLOW_DISRUPTION=false
@@ -185,7 +185,9 @@ Remnacust · installer.sh
   --cert-file PATH          Готовый fullchain.pem для --tls-method existing
   --key-file PATH           Его приватный ключ privkey.pem
   --dns-credentials PATH    Закрытый INI-файл выбранного DNS-провайдера
-  --panel-ip IP[/CIDR]      Все входящие порты и ping только от панели, кроме SSH
+  --panel-ip IP[/CIDR]      Ограничить входящие подключения и ping адресом панели, кроме SSH
+  --node-public-tcp-ports PORTS
+                           С --panel-ip открыть TCP-порты клиентов, пример: 443,8443. none закрывает их
   --backup PATH             Каталог копии для restore-panel
   --yes                     Пропустить подтверждение выбранного действия
   --allow-disruption        upgrade-panel: пропустить диагностику автономности нод
@@ -342,11 +344,12 @@ parse_args() {
         case "$1" in
             manage-panel|manage-node|configure-node-site|change-domain|show-config|install-subscription-page|upgrade-subscription-page|uninstall-subscription-page|manage-subscription-page|configure-subscription-page|normalize-layout|cleanup-backups|install-panel|install-node|upgrade-panel|upgrade-node|uninstall-panel|uninstall-node|migrate-remnawave-panel|migrate-remnawave-node|migrate-remnawave-subscription-page|migrate-marzban-panel|--check-release|status|check-panel|logs|start|stop|restart|backup-panel|restore-panel|renew-node-certificate|renew-panel-certificate)
                 [[ -z $ACTION ]] || die 'Укажите одно действие'; ACTION=$1 ;;
-            --panel-ipv6|--node-site-mode|--node-site-port|--node-inbound-port|--page-id|--page-operation|--panel-url|--panel-token-file|--version|--component|--directory|--compose-file|--container|--project-name|--domain|--subscription-urls|--subscription-port|--server-ip|--port|--proxy|--node-domain|--email|--tls-method|--cert-file|--key-file|--dns-credentials|--panel-ip|--backup|--source-url|--destination-url|--internal-squad|--quota-mode)
+            --panel-ipv6|--node-site-mode|--node-site-port|--node-inbound-port|--node-public-tcp-ports|--page-id|--page-operation|--panel-url|--panel-token-file|--version|--component|--directory|--compose-file|--container|--project-name|--domain|--subscription-urls|--subscription-port|--server-ip|--port|--proxy|--node-domain|--email|--tls-method|--cert-file|--key-file|--dns-credentials|--panel-ip|--backup|--source-url|--destination-url|--internal-squad|--quota-mode)
                 (($#>=2)) && [[ -n $2 && $2 != --* ]] || die "Нужно значение после $1"
                 case "$1" in
                     --panel-ipv6) PANEL_IPV6_MODE=$2; PANEL_IPV6_MODE_SET=true;;
                     --node-site-mode) NODE_SITE_MODE=$2;; --node-site-port) NODE_SITE_PORT=$2;; --node-inbound-port) NODE_INBOUND_PORT=$2;;
+                    --node-public-tcp-ports) NODE_PUBLIC_TCP_PORTS=$2;;
                     --page-id) PAGE_ID=$2;; --page-operation) PAGE_OPERATION=$2;; --panel-url) PAGE_PANEL_URL=$2;; --panel-token-file) PAGE_TOKEN_FILE=$2;;
                     --version) VERSION=$2;; --component) COMPONENT=$2;; --directory) DIRECTORY=$2;; --compose-file) COMPOSE_FILE=$2;;
                     --container) CONTAINER=$2;; --project-name) PROJECT=$2;; --domain) DOMAIN=$2;; --port) PORT=$2;; --proxy) PROXY=$2; PROXY_SET=true;;
@@ -387,6 +390,8 @@ parse_args() {
         [[ $website_port =~ ^[0-9]{1,5}$ ]] && ((10#$website_port >= 1 && 10#$website_port <= 65535)) || die 'Порт должен быть от 1 до 65535'
     done
     [[ -z $NODE_SITE_MODE$NODE_SITE_PORT$NODE_INBOUND_PORT || $ACTION == install-node || $ACTION == migrate-remnawave-node || ( $ACTION == change-domain && $COMPONENT == node ) ]] || die 'Параметры сайта ноды доступны при установке, переносе и смене домена ноды'
+    [[ -z $NODE_PUBLIC_TCP_PORTS || $ACTION == install-node || $ACTION == migrate-remnawave-node ]] || die '--node-public-tcp-ports доступен при установке и переносе ноды'
+    [[ -z $NODE_PUBLIC_TCP_PORTS || -n $PANEL_IP ]] || die 'При явном --node-public-tcp-ports укажите --panel-ip'
     [[ $ACTION == install-* || $ACTION == migrate-remnawave-node || $ACTION == change-domain || -z $TLS_METHOD$CERT_FILE$KEY_FILE$DNS_CREDENTIALS$EMAIL$NODE_DOMAIN ]] || die 'Параметры TLS доступны при установке, переносе ноды и смене домена; обновление сохраняет ваш proxy и сертификаты'
     [[ $QUOTA_MODE == remaining || $QUOTA_MODE == total ]] || die 'Quota: remaining или total'
     [[ $ALLOW_DISRUPTION == false || $ACTION == upgrade-panel ]] || die '--allow-disruption доступен только для upgrade-panel'
@@ -2569,6 +2574,9 @@ certificate_wizard() {
         if [[ -t 0 ]] && ! $YES; then
             [[ -n $PORT ]] || PORT=$(ask 'Порт API ноды' 2222)
             [[ -n $PANEL_IP ]] || PANEL_IP=$(ask 'IP/CIDR главного сервера: все входящие порты кроме SSH только от него (Enter — свой firewall)')
+            if [[ -n $PANEL_IP && -z $NODE_PUBLIC_TCP_PORTS ]]; then
+                NODE_PUBLIC_TCP_PORTS=$(ask 'TCP-порты прямого доступа клиентов (пример 443,8443; Enter — через главный сервер)') || return $?
+            fi
         fi
         if [[ -t 0 && -z $NODE_DOMAIN ]] && ! $YES; then
             choice=$(ask_yes_no 'Настроить TLS/XHTTP на ноде?')
@@ -2576,6 +2584,18 @@ certificate_wizard() {
                 yes) NODE_DOMAIN=$(ask_confirmed_domain 'Домен ноды') || return $?; NODE_DOMAIN_CONFIRMED=$NODE_DOMAIN;;
                 no) ;;
             esac
+        fi
+        if [[ -n $NODE_PUBLIC_TCP_PORTS ]]; then
+            [[ -n $PANEL_IP ]] || die '--node-public-tcp-ports требует --panel-ip'
+            if [[ $NODE_PUBLIC_TCP_PORTS != none ]]; then
+                [[ $NODE_PUBLIC_TCP_PORTS =~ ^[0-9]{1,5}(,[0-9]{1,5}){0,31}$ ]] || die 'Укажите TCP-порты через запятую или none'
+                local -a requested_ports
+                local client_port
+                IFS=, read -r -a requested_ports <<< "$NODE_PUBLIC_TCP_PORTS"
+                for client_port in "${requested_ports[@]}"; do
+                    helper validate --port "$client_port" >/dev/null || return $?
+                done
+            fi
         fi
         if [[ -z $NODE_DOMAIN ]]; then
             [[ -z $TLS_METHOD$CERT_FILE$KEY_FILE$DNS_CREDENTIALS$EMAIL$NODE_SITE_PORT$NODE_INBOUND_PORT && $NODE_SITE_MODE != standalone ]] || die 'Для TLS и сайта ноды укажите --node-domain'
@@ -2966,6 +2986,7 @@ node_acl() {
     local https_port=0
     if [[ $PANEL_IP == managed ]]; then PANEL_IP=$(python3 -c 'import json;print(json.load(open("/etc/remnacust-node-firewall/state.json"))["panel"])') || return $?; fi
     if [[ -z $PANEL_IP ]]; then
+        [[ -z $NODE_PUBLIC_TCP_PORTS ]] || die '--node-public-tcp-ports требует --panel-ip'
         node_acl_without_panel || return $?
         info "IP панели не задан: правила доступа не добавляются. Доступ к TCP $PORT настройте в своём firewall."
         return 0
@@ -2973,17 +2994,24 @@ node_acl() {
     if [[ -n $STATE && -f $STATE ]]; then
         https_port=$(python3 -c 'import json,sys;s=json.load(open(sys.argv[1]));print(s.get("nodeSitePort",443) if s.get("nodeSiteMode")=="standalone" else 0)' "$STATE") || return $?
     fi
+    local api_port inbound_port
+    api_port=$(get apiPort) || return $?
+    inbound_port=$(python3 -c 'import json,sys;s=json.load(open(sys.argv[1]));print(s.get("nodeInboundPort",8443) if s.get("nodeSiteMode")=="standalone" else "")' "$STATE") || return $?
+    local -a control_options=(--api-port "$api_port")
+    [[ -z $inbound_port ]] || control_options+=(--inbound-port "$inbound_port")
+    if [[ -n $NODE_PUBLIC_TCP_PORTS ]]; then
+        control_options+=(--public-tcp-ports "$NODE_PUBLIC_TCP_PORTS")
+        python3 -I "$HELPER_ROOT/node_firewall.py" render --panel "$PANEL_IP" "${control_options[@]}" >/dev/null || return $?
+    fi
     if [[ $https_port != 0 || ( -n $NODE_SITE_MODE && ( -f /etc/ufw/applications.d/remnacust-node-site || -f /etc/remnacust-node-firewall/state.json ) ) ]]; then
         python3 -I "$HELPER_ROOT/node_firewall.py" site --https-port "$https_port" || return $?
     fi
     command -v nft >/dev/null || package_step 'Сетевая защита ноды' install --no-install-recommends nftables || return $?
-    local api_port inbound_port
-    api_port=$(get apiPort)
-    inbound_port=$(python3 -c 'import json,sys;s=json.load(open(sys.argv[1]));print(s.get("nodeInboundPort",8443) if s.get("nodeSiteMode")=="standalone" else "")' "$STATE") || return $?
-    local -a control_options=(--api-port "$api_port")
-    [[ -z $inbound_port ]] || control_options+=(--inbound-port "$inbound_port")
-    python3 -I "$HELPER_ROOT/node_firewall.py" apply --panel "$PANEL_IP" --https-port "$https_port" --owner-root "$ROOT" "${control_options[@]}"
-    if [[ $https_port == 0 ]]; then
+    local public_ports
+    public_ports=$(python3 -I "$HELPER_ROOT/node_firewall.py" apply --panel "$PANEL_IP" --https-port "$https_port" --owner-root "$ROOT" "${control_options[@]}") || return $?
+    if [[ -n $public_ports ]]; then
+        info "TCP-порты клиентов доступны напрямую: $public_ports. Управление только от $PANEL_IP; SSH сохранён."
+    elif [[ $https_port == 0 ]]; then
         info "Все входящие порты и ping разрешены только от $PANEL_IP; SSH сохранён. Клиенты VPN должны идти через главный сервер."
     else
         info "HTTPS сайта TCP $https_port доступен посетителям; остальные порты и ping только от $PANEL_IP. SSH сохранён."

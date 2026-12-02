@@ -20,6 +20,7 @@ DEFAULT_OWNER_ROOT = '/opt/remnacust'
 UNIT = Path('/etc/systemd/system/remnacust-node-firewall.service')
 CONTROL_PROFILE = Path('/etc/ufw/applications.d/remnacust-node-control')
 SITE_PROFILE = Path('/etc/ufw/applications.d/remnacust-node-site')
+CLIENT_PROFILE = Path('/etc/ufw/applications.d/remnacust-node-client')
 MAX_FILE_BYTES = 1024 * 1024
 MAX_FILES = 256
 UNIT_TEXT = '''[Unit]
@@ -34,6 +35,8 @@ RemainAfterExit=yes
 WantedBy=multi-user.target
 '''
 SITE_PREFIX = '[Remnacust Node HTTPS]\ntitle=Node HTTPS website\ndescription=Managed node website\nports='
+CLIENT_APP = 'Remnacust Node Clients'
+CLIENT_PREFIX = f'[{CLIENT_APP}]\ntitle=Node client TCP\ndescription=Managed direct client access\nports='
 
 
 def run(*args, check=True, data=None):
@@ -48,7 +51,33 @@ def network(value):
     return str(result)
 
 
-def render(panel, ssh_ports, bridges, https_port=0):
+def client_ports(values, control_ports, ssh_ports):
+    if not isinstance(values, list) or len(values) > 32 or any(
+        type(port) is not int or not 1 <= port <= 65535 for port in values
+    ):
+        raise ValueError('Invalid public client TCP ports')
+    ports = sorted(set(values))
+    if ports and (
+        not control_ports
+        or any(type(port) is not int or not 1 <= port <= 65535 for port in control_ports)
+        or not set(ports).isdisjoint(set(control_ports).union(ssh_ports))
+    ):
+        raise ValueError('Public client TCP ports require known control ports and must exclude control and SSH ports')
+    return ports
+
+
+def parse_client_ports(value):
+    if value == 'none':
+        return []
+    if not re.fullmatch(r'[0-9]{1,5}(?:,[0-9]{1,5}){0,31}', value):
+        raise argparse.ArgumentTypeError('Expected comma-separated TCP ports or none')
+    ports = list(map(int, value.split(',')))
+    if any(not 1 <= port <= 65535 for port in ports):
+        raise argparse.ArgumentTypeError('TCP ports must be between 1 and 65535')
+    return ports
+
+
+def render(panel, ssh_ports, bridges, https_port=0, public_ports=None, control_ports=()):
     panel = network(panel)
     ports = sorted(set(ssh_ports) | {22})
     if len(ports) > 64 or any(type(p) is not int or not 1 <= p <= 65535 for p in ports):
@@ -61,6 +90,8 @@ def render(panel, ssh_ports, bridges, https_port=0):
     if type(https_port) is not int or not 0 <= https_port <= 65535:
         raise ValueError('Invalid HTTPS port')
     website = f'tcp dport {https_port} accept' if https_port else ''
+    public = client_ports([] if public_ports is None else public_ports, control_ports, ports)
+    clients = f'tcp dport {{ {", ".join(map(str, public))} }} accept' if public else ''
     return f'''table inet {TABLE} {{
  set acme_http {{ type inet_service; flags timeout; }}
  chain input {{
@@ -71,6 +102,7 @@ def render(panel, ssh_ports, bridges, https_port=0):
   tcp dport {{ {', '.join(map(str, ports))} }} accept
   tcp dport @acme_http accept
   {website}
+  {clients}
   ct state established,related ct direction reply accept
   meta l4proto ipv6-icmp icmpv6 type {{ nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert }} ip6 hoplimit 255 accept
   meta l4proto ipv6-icmp icmpv6 type {{ destination-unreachable, packet-too-big, time-exceeded, parameter-problem }} accept
@@ -418,6 +450,13 @@ def cleanup_profiles(state, https_port):
         else:
             reports.append('HTTPS profile preserved: expected managed port/content did not match')
     if state is not None:
+        client = cleanup_read(CLIENT_PROFILE, 512)
+        if client is not None:
+            ports = state.get('publicTcpPorts', [])
+            if ports and client == CLIENT_PREFIX + ','.join(map(str, ports)) + '/tcp\n':
+                removals.append((CLIENT_PROFILE, ('allow', CLIENT_APP)))
+            else:
+                reports.append('Client profile preserved: tracked ports/content did not match')
         control = cleanup_read(CONTROL_PROFILE, 512)
         if control is not None:
             ports = state.get('controlPorts', [])
@@ -561,7 +600,40 @@ def uninstall(owner_root, api_port=None, https_port=0):
         print('; '.join([report, 'Owned guard removed; other firewall rules were not changed', *reports]))
 
 
-def apply(panel, https_port=0, control_ports=None, owner_root=None):
+def client_access(ports):
+    ufw = shutil.which('ufw')
+    if not ufw:
+        return lambda: None
+    cleanup_path(CLIENT_PROFILE.parent, directory=True)
+    before = cleanup_read(CLIENT_PROFILE, 512)
+    if before is not None and not re.fullmatch(re.escape(CLIENT_PREFIX) + r'[0-9]{1,5}(?:,[0-9]{1,5}){0,31}/tcp\n', before):
+        raise ValueError('UFW client profile has unmanaged changes')
+
+    def restore():
+        if CLIENT_PROFILE.exists():
+            run(ufw, '--force', 'delete', 'allow', CLIENT_APP)
+        if before is None:
+            CLIENT_PROFILE.unlink(missing_ok=True)
+        else:
+            write(CLIENT_PROFILE, before)
+            run(ufw, 'app', 'update', CLIENT_APP)
+            run(ufw, 'allow', CLIENT_APP)
+
+    try:
+        if ports:
+            write(CLIENT_PROFILE, CLIENT_PREFIX + ','.join(map(str, ports)) + '/tcp\n')
+            run(ufw, 'app', 'update', CLIENT_APP)
+            run(ufw, 'allow', CLIENT_APP)
+        elif before is not None:
+            run(ufw, '--force', 'delete', 'allow', CLIENT_APP)
+            CLIENT_PROFILE.unlink()
+    except BaseException:
+        restore()
+        raise
+    return restore
+
+
+def apply(panel, https_port=0, control_ports=None, owner_root=None, public_ports=None):
     panel = network(panel)
     if ROOT.is_symlink() or (ROOT.exists() and
                             (ROOT.stat().st_uid != 0 or ROOT.stat().st_mode & 0o022)):
@@ -569,9 +641,14 @@ def apply(panel, https_port=0, control_ports=None, owner_root=None):
     ROOT.mkdir(mode=0o700, exist_ok=True)
     previous_state = json.loads((ROOT / 'state.json').read_text()) if (ROOT / 'state.json').exists() else {}
     control_ports = previous_state.get('controlPorts', []) if control_ports is None else control_ports
+    previous_owner = previous_state.get('ownerRoot', '')
     owner_root = previous_state.get('ownerRoot', '') if owner_root is None else str(Path(owner_root).resolve())
+    previous_public = previous_state.get('publicTcpPorts', [])
+    if public_ports is None:
+        public_ports = previous_public if previous_owner == owner_root else []
     ports, bridges = discover()
-    rules = render(panel, ports, bridges, https_port)
+    public_ports = client_ports(public_ports, control_ports, [*ports, 22])
+    rules = render(panel, ports, bridges, https_port, public_ports, control_ports)
     previous = run('nft', 'list', 'table', 'inet', TABLE, check=False)
     paths = [ROOT / 'guard.py', ROOT / 'state.json', UNIT]
     for path in paths:
@@ -579,18 +656,27 @@ def apply(panel, https_port=0, control_ports=None, owner_root=None):
             raise ValueError('Unsafe guard file')
     old = {path: path.read_text() if path.exists() else None for path in paths}
     restore_control = lambda: None
+    restore_clients = lambda: None
     try:
         if control_ports:
             restore_control = control_access(panel, control_ports)
+        if public_ports or previous_public:
+            restore_clients = client_access(public_ports)
         write(ROOT / 'guard.py', Path(__file__).read_text())
-        write(ROOT / 'state.json', json.dumps({'panel': panel, 'sshPorts': ports, 'httpsPort': https_port, 'controlPorts': control_ports, 'ownerRoot': owner_root}))
+        state = {'panel': panel, 'sshPorts': ports, 'httpsPort': https_port, 'controlPorts': control_ports, 'ownerRoot': owner_root}
+        if public_ports:
+            state['publicTcpPorts'] = public_ports
+        write(ROOT / 'state.json', json.dumps(state))
         write(UNIT, UNIT_TEXT)
         run('systemctl', 'daemon-reload')
         run('systemctl', 'enable', 'remnacust-node-firewall.service')
         replace_table(rules)
     except Exception:
         try:
-            restore_control()
+            try:
+                restore_clients()
+            finally:
+                restore_control()
         finally:
             for path, content in old.items():
                 if content is None:
@@ -602,6 +688,7 @@ def apply(panel, https_port=0, control_ports=None, owner_root=None):
                 run('systemctl', 'disable', 'remnacust-node-firewall.service', check=False)
             run('systemctl', 'daemon-reload', check=False)
         raise
+    return public_ports
 
 
 def main():
@@ -610,11 +697,13 @@ def main():
     parser.add_argument('--panel')
     parser.add_argument('--https-port', type=int, default=0)
     parser.add_argument('--api-port', type=int); parser.add_argument('--inbound-port', type=int)
+    parser.add_argument('--public-tcp-ports', type=parse_client_ports)
     parser.add_argument('--owner-root')
     parser.add_argument('--project')
     args = parser.parse_args()
     if args.action == 'render':
-        print(render(args.panel, [22], [], args.https_port))
+        control_ports = [port for port in (args.api_port, args.inbound_port) if port is not None]
+        print(render(args.panel, [22], [], args.https_port, args.public_tcp_ports, control_ports))
         return
     if os.geteuid() != 0:
         raise SystemExit('Root is required')
@@ -651,11 +740,15 @@ def main():
         fcntl.flock(file, fcntl.LOCK_EX)
         if args.action == 'apply':
             ports = [value for value in (args.api_port, args.inbound_port) if value is not None] or None
-            apply(args.panel, args.https_port, ports, args.owner_root)
+            public = apply(args.panel, args.https_port, ports, args.owner_root, args.public_tcp_ports)
+            if public:
+                print(','.join(map(str, public)))
         elif args.action == 'remove-control':
             state = json.loads((ROOT / 'state.json').read_text())
             if not args.owner_root or state.get('ownerRoot') != str(Path(args.owner_root).resolve()) or args.api_port not in state.get('controlPorts', []):
                 return
+            if state.get('publicTcpPorts'):
+                raise ValueError('Close public client ports before removing the tracked control ports')
             profile = Path('/etc/ufw/applications.d/remnacust-node-control')
             ufw = shutil.which('ufw')
             if ufw and profile.exists():
@@ -674,7 +767,9 @@ def main():
         elif args.action == 'restore':
             state = json.loads((ROOT / 'state.json').read_text())
             ports, bridges = discover()
-            replace_table(render(state['panel'], sorted(set(ports + state['sshPorts'])), bridges, state.get('httpsPort', 0)))
+            replace_table(render(state['panel'], sorted(set(ports + state['sshPorts'])), bridges,
+                                 state.get('httpsPort', 0), state.get('publicTcpPorts', []),
+                                 state.get('controlPorts', [])))
         elif args.action in ('acme-open', 'acme-close'):
             acme_window(args.action == 'acme-open')
 

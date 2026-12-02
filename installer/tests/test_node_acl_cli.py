@@ -10,7 +10,7 @@ INSTALLER = Path(__file__).resolve().parents[1] / 'installer.sh'
 SHELL = r'''
 source "$1"
 ROOT="$2"; WORK="$2"; STATE="$2/node.json"; HELPER_ROOT="$2/helpers"
-COMPONENT=node; PORT=2222; PANEL_IP="$3"; NODE_SITE_MODE="$4"
+COMPONENT=node; PORT=2222; PANEL_IP="$3"; NODE_SITE_MODE="$4"; NODE_PUBLIC_TCP_PORTS="${5:-}"
 get() { [[ $1 == apiPort ]] || return 93; printf '2222\n'; }
 nft() { return 94; }
 package_step() { return 95; }
@@ -22,6 +22,8 @@ root=Path(__file__).resolve().parents[1]
 with (root/'calls').open('a') as stream:stream.write(json.dumps(sys.argv[1:])+'\\n')
 if os.environ.get('ACL_CLEANUP_FAIL') and sys.argv[1]=='uninstall':raise SystemExit(23)
 if sys.argv[1]=='prepare':print(root/'plan.json')
+if sys.argv[1]=='apply' and '--public-tcp-ports' in sys.argv:
+    print(sys.argv[sys.argv.index('--public-tcp-ports')+1])
 '''
 
 
@@ -35,14 +37,14 @@ class NodeAclCliTests(unittest.TestCase):
         (self.root / 'helpers/node_firewall.py').write_text(HELPER)
         (self.root / 'helpers/management.py').write_text(HELPER)
 
-    def run_acl(self, panel='', mode='', state=None, fail=False):
+    def run_acl(self, panel='', mode='', state=None, fail=False, public_ports=''):
         if state is not None:
             (self.root / 'node.json').write_text(json.dumps(state))
         environment = {**os.environ, 'REMNACUST_ROOT': str(self.root)}
         environment.pop('ACL_CLEANUP_FAIL', None)
         if fail:
             environment['ACL_CLEANUP_FAIL'] = '1'
-        return subprocess.run(['bash', '-c', SHELL, 'test', str(INSTALLER), str(self.root), panel, mode],
+        return subprocess.run(['bash', '-c', SHELL, 'test', str(INSTALLER), str(self.root), panel, mode, public_ports],
                               capture_output=True, text=True, env=environment, timeout=10)
 
     def calls(self):
@@ -83,6 +85,20 @@ class NodeAclCliTests(unittest.TestCase):
             ['site', '--https-port', '4433'],
             ['apply', '--panel', '192.0.2.10', '--https-port', '4433', '--owner-root', str(self.root),
              '--api-port', '2222', '--inbound-port', '8444']])
+
+    def test_explicit_public_ports_are_separate_from_node_control(self):
+        result = self.run_acl('192.0.2.10', state={'apiPort': 2222}, public_ports='443,8443')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), [
+            ['render', '--panel', '192.0.2.10', '--api-port', '2222', '--public-tcp-ports', '443,8443'],
+            ['apply', '--panel', '192.0.2.10', '--https-port', '0', '--owner-root', str(self.root),
+             '--api-port', '2222', '--public-tcp-ports', '443,8443']])
+        self.assertIn('TCP-порты клиентов доступны напрямую: 443,8443', result.stdout)
+
+    def test_public_ports_without_panel_guard_fail_before_cleanup(self):
+        result = self.run_acl(public_ports='443,8443')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.calls(), [])
 
     def test_kept_tls_migration_detaches_old_firewall_renewal_hooks(self):
         (self.root / 'node.json').write_text(json.dumps({'apiPort': 2222}))

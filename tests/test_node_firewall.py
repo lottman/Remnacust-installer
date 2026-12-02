@@ -245,6 +245,7 @@ class OwnerCleanup(unittest.TestCase):
         self.dropins = self.base / 'guard.service.d'
         self.site = self.base / 'site'
         self.control = self.base / 'control'
+        self.clients = self.base / 'clients'
         self.owner = self.base / 'installation'
         self.default_owner = self.base / 'default-installation'
         self.assertEqual(guard.DEFAULT_OWNER_ROOT, '/opt/remnacust')
@@ -253,7 +254,7 @@ class OwnerCleanup(unittest.TestCase):
         self.table = False
         self.unrelated = {'SSH 22', 'SSH 2222', 'Docker', 'admin TCP 9443'}
         self.baseline = self.unrelated.copy()
-        for name, value in [('ROOT', self.root), ('UNIT', self.unit), ('SITE_PROFILE', self.site), ('CONTROL_PROFILE', self.control)]:
+        for name, value in [('ROOT', self.root), ('UNIT', self.unit), ('SITE_PROFILE', self.site), ('CONTROL_PROFILE', self.control), ('CLIENT_PROFILE', self.clients)]:
             self.enterContext(patch.object(guard, name, value))
         self.enterContext(patch.object(guard, 'run', side_effect=self.command))
         self.enterContext(patch.object(guard.shutil, 'which', return_value='/usr/sbin/ufw'))
@@ -316,6 +317,26 @@ class OwnerCleanup(unittest.TestCase):
                 self.cleanup()
                 self.assertEqual(self.calls, [])
         self.assertIn('Owned guard removed', self.output.getvalue())
+
+    def test_public_client_ports_survive_restore_and_reapply_for_owner(self):
+        self.installed(controlPorts=[2222])
+        control = guard.control_access
+        with patch.object(guard, 'discover', return_value=([22, 72], ['docker0'])), patch.object(
+            guard, 'control_access', side_effect=lambda panel, ports: control(panel, ports, self.control)
+        ):
+            self.assertEqual(guard.apply('192.0.2.1', 0, [2222], self.owner, [8443, 443, 443]), [443, 8443])
+            self.assertEqual(self.clients.read_text(), guard.CLIENT_PREFIX + '443,8443/tcp\n')
+            self.assertEqual(guard.apply('192.0.2.1', 0, [2222], self.owner), [443, 8443])
+            with patch.object(sys, 'argv', ['guard.py', 'restore']):
+                guard.main()
+            rules = [args['data'] for cmd, args in self.calls if cmd == ('nft', '-f', '-')][-1]
+            self.assertIn('tcp dport { 443, 8443 } accept', rules)
+            self.assertEqual(guard.apply('192.0.2.1', 0, [2222], self.owner, []), [])
+            self.assertFalse(self.clients.exists())
+            self.assertNotIn('publicTcpPorts', json.loads((self.root / 'state.json').read_text()))
+            guard.apply('192.0.2.1', 0, [2222], self.owner, [443, 8443])
+            self.cleanup(https=0)
+            self.assertFalse(self.clients.exists())
 
     def test_owner_or_api_mismatch_has_no_mutations(self):
         self.installed()
@@ -924,6 +945,14 @@ class PolicyValidation(unittest.TestCase):
         self.assertIn('set acme_http { type inet_service; flags timeout; }', policy)
         self.assertIn('tcp dport @acme_http accept', policy)
 
+    def test_direct_tcp_ports_never_open_management_or_ssh(self):
+        for invalid in ([22], [72], [2222], [9443], [0], [65536], [True], ['443']):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                guard.render('192.0.2.1', [72], [], public_ports=invalid, control_ports=[2222, 9443])
+        with self.assertRaises(ValueError):
+            guard.render('192.0.2.1', [], [], public_ports=[443])
+        self.assertNotIn('tcp dport { 443, 8443 } accept', guard.render('192.0.2.1', [], []))
+
     @unittest.skipUnless(os.environ.get('REMNACUST_ISOLATED_NET') == '1', 'isolated root network test')
     def test_real_input_forwarding_and_outbound_replies(self):
         self.assertNotEqual(os.readlink('/proc/self/ns/net'), os.environ['REMNACUST_PARENT_NET'])
@@ -966,7 +995,7 @@ class PolicyValidation(unittest.TestCase):
         try:
             call('ip', 'link', 'set', 'lo', 'up')
             panel = client(0, 'panel0'); other = client(1, 'other0'); backend = client(2, 'docker0')
-            for port in [22, 80, 2222, 443]:
+            for port in [22, 80, 2222, 443, 8443]:
                 listening(port)
             call('nft', 'add', 'table', 'inet', 'unrelated_sentinel')
             guard.replace_table(guard.render('10.203.0.2', [22, 2222], ['docker0']))
@@ -1019,6 +1048,14 @@ class PolicyValidation(unittest.TestCase):
             ns(panel, 'ping', '-6', '-c', '1', '-W', '1', 'fd00:203:0::1')
             with self.assertRaises(subprocess.CalledProcessError):
                 ns(other, 'ping', '-6', '-c', '1', '-W', '1', 'fd00:203:1::1')
+            listening(8443, True); listening(2222, True)
+            guard.replace_table(guard.render('10.203.0.2', [22], ['docker0'], public_ports=[443, 8443], control_ports=[2222]))
+            for address in ['10.203.1.1', 'fd00:203:1::1']:
+                for port in [443, 8443]:
+                    ns(other, sys.executable, '-c', probe, address, str(port))
+                with self.assertRaises(subprocess.CalledProcessError):
+                    ns(other, sys.executable, '-c', probe, address, '2222')
+            ns(panel, sys.executable, '-c', probe, '10.203.0.1', '2222')
         finally:
             for proc in reversed(processes):
                 proc.terminate()
