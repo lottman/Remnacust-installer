@@ -20,7 +20,7 @@ class NodeMigrationWizardTests(unittest.TestCase):
         command = self.command() + ('TLS_METHOD=existing; CERT_FILE=/fixture/cert.pem; KEY_FILE=/fixture/key.pem; '
                                    'node_migration_wizard; printf "RESULT=%s|%s|%s" "$PORT" "$NODE_DOMAIN" "$NODE_MIGRATION_TLS"')
         code, output = self.terminal(command, [
-            ('IP/CIDR главного сервера: все входящие порты кроме SSH только от него (Enter — свой firewall): ', '\n'),
+            ('IP/CIDR панели, с которого разрешён ping (Enter — без ограничения): ', '\n'),
             ('Настроить TLS/XHTTP на ноде? y/n [n]: ', 'y\n'),
             ('Домен ноды: ', 'edge.example.com\n'),
             ('Использовать домен edge.example.com? y/n [y]: ', '\n')])
@@ -34,7 +34,7 @@ class NodeMigrationWizardTests(unittest.TestCase):
         before = self.command()
         data = (self.root / 'node.json').read_bytes()
         code, output = self.terminal(before + 'node_migration_wizard; printf "RESULT=%s|%s" "$PORT" "$NODE_MIGRATION_TLS"', [
-            ('IP/CIDR главного сервера: все входящие порты кроме SSH только от него (Enter — свой firewall): ', '\n'),
+            ('IP/CIDR панели, с которого разрешён ping (Enter — без ограничения): ', '\n'),
             ('Настроить TLS/XHTTP на ноде? y/n [n]: ', 'n\n')])
         self.assertEqual(code, 0, output)
         self.assertIn('RESULT=7289|false', output)
@@ -72,7 +72,7 @@ class NodeMigrationWizardTests(unittest.TestCase):
             'node_effective_net_admin() { printf no; }; node_migration_wizard; '
             'node_net_admin_wizard "$2/candidate.json"; printf "NET-ADMIN=%s" "$NODE_NET_ADMIN"')
         code, output = self.terminal(command, [
-            ('IP/CIDR главного сервера: все входящие порты кроме SSH только от него (Enter — свой firewall): ', '\n'),
+            ('IP/CIDR панели, с которого разрешён ping (Enter — без ограничения): ', '\n'),
             ('Настроить TLS/XHTTP на ноде? y/n [n]: ', 'n\n'),
             ('Добавить NET_ADMIN контейнеру ноды? y/n [n]: ', 'y\n')])
         self.assertEqual(code, 0, output)
@@ -86,7 +86,6 @@ class NodeMigrationWizardTests(unittest.TestCase):
                    'installed_helper() { :; }; prepare_helpers_install() { :; }; resolve_release() { return 77; }; '
                    'certificate_wizard; release_source')
         code, output = self.terminal(command, [
-            (test_input.PUBLIC_NODE_PORTS_PROMPT, '\n'),
             ('Настроить TLS/XHTTP на ноде? y/n [n]: ', 'y\n'),
             ('Домен ноды: ', 'edge.example.com\n'),
             ('Использовать домен edge.example.com? y/n [y]: ', '\n')])
@@ -97,9 +96,8 @@ class NodeMigrationWizardTests(unittest.TestCase):
         for action in ('install-node', 'migrate-remnawave-node'):
             command = (self.command() + f'ACTION={action}; NODE_SITE_MODE=""; PORT=7289; PANEL_IP=192.0.2.1; '
                        'TLS_METHOD=existing; CERT_FILE=/fixture/cert; KEY_FILE=/fixture/key; '
-                       'certificate_wizard; printf "PORTS=%s|%s|%s|%s|%s" "$PORT" "$NODE_SITE_MODE" "$NODE_SITE_PORT" "$NODE_INBOUND_PORT" "$NODE_PUBLIC_TCP_PORTS"')
+                       'certificate_wizard; printf "PORTS=%s|%s|%s|%s" "$PORT" "$NODE_SITE_MODE" "$NODE_SITE_PORT" "$NODE_INBOUND_PORT"')
             code, output = self.terminal(command, [
-                (test_input.PUBLIC_NODE_PORTS_PROMPT, '443,8443\n'),
                 ('Настроить TLS/XHTTP на ноде? y/n [n]: ', 'y\n'),
                 ('Домен ноды: ', 'edge.example.com\n'),
                 ('Использовать домен edge.example.com? y/n [y]: ', '\n'),
@@ -107,7 +105,7 @@ class NodeMigrationWizardTests(unittest.TestCase):
                 ('Порт HTTPS-сайта [443]: ', '4433\n'),
                 ('Порт входа Xray в профиле панели [8443]: ', '8444\n')])
             self.assertEqual(code, 0, output)
-            self.assertIn('PORTS=7289|standalone|4433|8444|443,8443', output)
+            self.assertIn('PORTS=7289|standalone|4433|8444', output)
 
     def test_rediscovery_preserves_site_ports_only_for_same_installation(self):
         deploy = self.root / 'deployment'

@@ -301,7 +301,7 @@ class OwnerCleanup(unittest.TestCase):
 
     def test_install_uninstall_reinstall_uninstall_is_idempotent(self):
         original_control = guard.control_access
-        with patch.object(guard, 'discover', return_value=([22, 72], ['docker0'])), patch.object(guard, 'control_access', side_effect=lambda panel, ports: original_control(panel, ports, self.control)):
+        with patch.object(guard, 'control_access', side_effect=lambda panel, ports: original_control(panel, ports, self.control)):
             for _ in range(2):
                 guard.apply('192.0.2.1', 443, [2222, 8443], str(self.owner))
                 guard.site_access(443, self.site)
@@ -318,23 +318,20 @@ class OwnerCleanup(unittest.TestCase):
                 self.assertEqual(self.calls, [])
         self.assertIn('Owned guard removed', self.output.getvalue())
 
-    def test_public_client_ports_survive_restore_and_reapply_for_owner(self):
-        self.installed(controlPorts=[2222])
+    def test_legacy_client_port_state_is_ignored_for_restore_and_kept_for_cleanup(self):
+        self.installed(controlPorts=[2222], publicTcpPorts=[443, 8443])
+        self.clients.write_text(guard.CLIENT_PREFIX + '443,8443/tcp\n')
         control = guard.control_access
-        with patch.object(guard, 'discover', return_value=([22, 72], ['docker0'])), patch.object(
+        with patch.object(
             guard, 'control_access', side_effect=lambda panel, ports: control(panel, ports, self.control)
         ):
-            self.assertEqual(guard.apply('192.0.2.1', 0, [2222], self.owner, [8443, 443, 443]), [443, 8443])
-            self.assertEqual(self.clients.read_text(), guard.CLIENT_PREFIX + '443,8443/tcp\n')
-            self.assertEqual(guard.apply('192.0.2.1', 0, [2222], self.owner), [443, 8443])
             with patch.object(sys, 'argv', ['guard.py', 'restore']):
                 guard.main()
             rules = [args['data'] for cmd, args in self.calls if cmd == ('nft', '-f', '-')][-1]
-            self.assertIn('tcp dport { 443, 8443 } accept', rules)
-            self.assertEqual(guard.apply('192.0.2.1', 0, [2222], self.owner, []), [])
-            self.assertFalse(self.clients.exists())
-            self.assertNotIn('publicTcpPorts', json.loads((self.root / 'state.json').read_text()))
-            guard.apply('192.0.2.1', 0, [2222], self.owner, [443, 8443])
+            self.assertNotIn('dport', rules)
+            self.assertIn('icmp type echo-request jump ping', rules)
+            guard.apply('192.0.2.1', 0, [2222], self.owner)
+            self.assertEqual(json.loads((self.root / 'state.json').read_text())['publicTcpPorts'], [443, 8443])
             self.cleanup(https=0)
             self.assertFalse(self.clients.exists())
 
@@ -793,14 +790,14 @@ class OwnerCleanup(unittest.TestCase):
 
 
 class PolicyValidation(unittest.TestCase):
-    def test_public_site_only_opens_selected_tcp_port_in_input_chain(self):
-        policy = guard.render('192.0.2.1', [72], [], 4433)
-        incoming, forwarding = policy.split('chain forward', 1)
-        self.assertIn('tcp dport 4433 accept', incoming)
-        self.assertNotIn('dport 4433', forwarding)
-        self.assertNotIn('tcp dport 4433 accept', guard.render('192.0.2.1', [72], []))
+    def test_only_echo_requests_enter_the_filtered_chain(self):
+        policy = guard.render('192.0.2.1')
+        self.assertIn('icmp type echo-request jump ping', policy)
+        self.assertIn('icmpv6 type echo-request jump ping', policy)
+        self.assertNotIn('dport', policy)
+        self.assertEqual(policy.count('drop'), 1)
         for port in (-1, 65536, True, '443'):
-            with self.assertRaises(ValueError): guard.render('192.0.2.1', [72], [], port)
+            with self.assertRaises(ValueError): guard.apply('192.0.2.1', port)
 
     def test_ufw_site_profile_is_scoped_and_does_not_enable_firewall(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -911,7 +908,7 @@ class PolicyValidation(unittest.TestCase):
                 restored.append(value)
                 if len(restored) == 1: raise RuntimeError('apply failure')
             def undo(): raise RuntimeError('control rollback failure')
-            with patch.object(guard, 'ROOT', root), patch.object(guard, 'UNIT', unit), patch.object(guard, 'discover', return_value=([72], [])), patch.object(guard, 'control_access', return_value=undo), patch.object(guard, 'replace_table', side_effect=table), patch.object(guard, 'run', return_value=subprocess.CompletedProcess([], 0, 'old nft rules', '')):
+            with patch.object(guard, 'ROOT', root), patch.object(guard, 'UNIT', unit), patch.object(guard, 'control_access', return_value=undo), patch.object(guard, 'replace_table', side_effect=table), patch.object(guard, 'run', return_value=subprocess.CompletedProcess([], 0, 'old nft rules', '')):
                 with self.assertRaisesRegex(RuntimeError, 'control rollback failure'):
                     guard.apply('192.0.2.1', 443, [2222], directory)
             self.assertEqual(restored[-1], 'old nft rules')
@@ -932,26 +929,11 @@ class PolicyValidation(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'inspect nftables'):
                 guard.acme_window(True)
 
-    def test_invalid_sources_and_interface_injection(self):
+    def test_invalid_sources(self):
         for value in ['0.0.0.0/0', '::/0', '0.0.0.0', '224.0.0.1', 'example.com', '1.2.3.4;drop']:
             with self.assertRaises(ValueError):
-                guard.render(value, [22], [])
-        for bridges in [['a" accept'], ['a' * 16]]:
-            with self.assertRaises(ValueError):
-                guard.render('192.0.2.1', [22], bridges)
-        self.assertIn('ip6 saddr 2001:db8::1/128 accept', guard.render('2001:db8::1', [2222], []))
-        self.assertIn('22, 2222', guard.render('192.0.2.1', [2222], []))
-        policy = guard.render('192.0.2.1', [2222], [])
-        self.assertIn('set acme_http { type inet_service; flags timeout; }', policy)
-        self.assertIn('tcp dport @acme_http accept', policy)
-
-    def test_direct_tcp_ports_never_open_management_or_ssh(self):
-        for invalid in ([22], [72], [2222], [9443], [0], [65536], [True], ['443']):
-            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
-                guard.render('192.0.2.1', [72], [], public_ports=invalid, control_ports=[2222, 9443])
-        with self.assertRaises(ValueError):
-            guard.render('192.0.2.1', [], [], public_ports=[443])
-        self.assertNotIn('tcp dport { 443, 8443 } accept', guard.render('192.0.2.1', [], []))
+                guard.render(value)
+        self.assertIn('ip6 saddr 2001:db8::1/128 accept', guard.render('2001:db8::1'))
 
     @unittest.skipUnless(os.environ.get('REMNACUST_ISOLATED_NET') == '1', 'isolated root network test')
     def test_real_input_forwarding_and_outbound_replies(self):
@@ -995,25 +977,17 @@ class PolicyValidation(unittest.TestCase):
         try:
             call('ip', 'link', 'set', 'lo', 'up')
             panel = client(0, 'panel0'); other = client(1, 'other0'); backend = client(2, 'docker0')
-            for port in [22, 80, 2222, 443, 8443]:
+            for port in [22, 80, 2222, 443, 8443, 51023]:
                 listening(port)
             call('nft', 'add', 'table', 'inet', 'unrelated_sentinel')
-            guard.replace_table(guard.render('10.203.0.2', [22, 2222], ['docker0']))
-            for port in [22, 2222, 443]:
-                ns(panel, sys.executable, '-c', probe, '10.203.0.1', str(port))
-            for port in [22, 2222]:
-                ns(other, sys.executable, '-c', probe, '10.203.1.1', str(port))
-            with self.assertRaises(subprocess.CalledProcessError):
-                ns(other, sys.executable, '-c', probe, '10.203.1.1', '443')
-            with self.assertRaises(subprocess.CalledProcessError):
-                ns(other, sys.executable, '-c', probe, '10.203.1.1', '80')
+            guard.replace_table(guard.render('10.203.0.2'))
+            for pid, address in [(panel, '10.203.0.1'), (other, '10.203.1.1')]:
+                for port in [22, 80, 2222, 443, 8443, 51023]:
+                    ns(pid, sys.executable, '-c', probe, address, str(port))
+            before_acme = call('nft', 'list', 'table', 'inet', guard.TABLE).stdout
             guard.acme_window(True)
-            ns(other, sys.executable, '-c', probe, '10.203.1.1', '80')
-            with self.assertRaises(subprocess.CalledProcessError):
-                ns(other, sys.executable, '-c', probe, '10.203.1.1', '443')
             guard.acme_window(False)
-            with self.assertRaises(subprocess.CalledProcessError):
-                ns(other, sys.executable, '-c', probe, '10.203.1.1', '80')
+            self.assertEqual(call('nft', 'list', 'table', 'inet', guard.TABLE).stdout, before_acme)
             ns(panel, 'ping', '-c', '1', '-W', '1', '10.203.0.1')
             with self.assertRaises(subprocess.CalledProcessError):
                 ns(other, 'ping', '-c', '1', '-W', '1', '10.203.1.1')
@@ -1024,41 +998,23 @@ class PolicyValidation(unittest.TestCase):
             call('sysctl', '-w', 'net.ipv4.ip_forward=1')
             subprocess.run(['nft', '-f', '-'], input='table ip test_dnat {\n chain pre {\n type nat hook prerouting priority -100;\n tcp dport 8080 dnat to 10.203.2.2:9090\n }\n}\n', text=True, check=True, timeout=10)
             ns(panel, sys.executable, '-c', probe, '10.203.0.1', '8080')
-            with self.assertRaises(subprocess.CalledProcessError):
-                ns(other, sys.executable, '-c', probe, '10.203.1.1', '8080')
+            ns(other, sys.executable, '-c', probe, '10.203.1.1', '8080')
             ns(backend, sys.executable, '-c', probe, '10.203.1.2', '9090')
-            guard.replace_table(guard.render('10.203.0.2', [22, 2222], ['docker0']))
-            self.assertIn('unrelated_sentinel', call('nft', 'list', 'tables').stdout)
-            guard.replace_table(guard.render('10.203.0.2', [22, 2222], ['docker0'], 443))
-            ns(other, sys.executable, '-c', probe, '10.203.1.1', '443')
-            with self.assertRaises(subprocess.CalledProcessError):
-                ns(other, sys.executable, '-c', probe, '10.203.1.1', '80')
             guard.replace_table('')
-            ns(other, sys.executable, '-c', probe, '10.203.1.1', '443')
+            ns(other, 'ping', '-c', '1', '-W', '1', '10.203.1.1')
             self.assertIn('unrelated_sentinel', call('nft', 'list', 'tables').stdout)
             for number, pid, interface in [(0, panel, 'panel0'), (1, other, 'other0')]:
                 call('ip', '-6', 'addr', 'add', f'fd00:203:{number}::1/64', 'dev', interface, 'nodad')
                 ns(pid, 'ip', '-6', 'addr', 'add', f'fd00:203:{number}::2/64', 'dev', 'peer' + str(number), 'nodad')
-            listening(22, True); listening(443, True)
-            guard.replace_table(guard.render('fd00:203:0::2', [22, 2222], ['docker0']))
-            ns(panel, sys.executable, '-c', probe, 'fd00:203:0::1', '443')
-            ns(other, sys.executable, '-c', probe, 'fd00:203:1::1', '22')
-            with self.assertRaises(subprocess.CalledProcessError):
-                ns(other, sys.executable, '-c', probe, 'fd00:203:1::1', '443')
+            for port in [22, 80, 2222, 443, 8443, 51023]:
+                listening(port, ipv6=True)
+            guard.replace_table(guard.render('fd00:203:0::2'))
+            for pid, address in [(panel, 'fd00:203:0::1'), (other, 'fd00:203:1::1')]:
+                for port in [22, 80, 2222, 443, 8443, 51023]:
+                    ns(pid, sys.executable, '-c', probe, address, str(port))
             ns(panel, 'ping', '-6', '-c', '1', '-W', '1', 'fd00:203:0::1')
             with self.assertRaises(subprocess.CalledProcessError):
                 ns(other, 'ping', '-6', '-c', '1', '-W', '1', 'fd00:203:1::1')
-            listening(8443, True); listening(2222, True)
-            guard.replace_table(guard.render('10.203.0.2', [22], ['docker0'], public_ports=[443, 8443], control_ports=[2222]))
-            for address in ['10.203.1.1', 'fd00:203:1::1']:
-                for port in [443, 8443]:
-                    ns(other, sys.executable, '-c', probe, address, str(port))
-                with self.assertRaises(subprocess.CalledProcessError):
-                    ns(other, sys.executable, '-c', probe, address, '2222')
-                with self.assertRaises(subprocess.CalledProcessError):
-                    ns(other, 'ping', '-c', '1', '-W', '1', address)
-            ns(panel, sys.executable, '-c', probe, '10.203.0.1', '2222')
-            ns(panel, 'ping', '-c', '1', '-W', '1', '10.203.0.1')
         finally:
             for proc in reversed(processes):
                 proc.terminate()

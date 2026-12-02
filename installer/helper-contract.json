@@ -1,5 +1,5 @@
 {
-  "entry_sha256": "dc6aa5852155c43c17c4c365c0f810f509173e4ae3496573623a862a0430296e",
+  "entry_sha256": "7166e775844c8a8fee3fc7d977c44a1f47387a140b02280331662d419449d0a6",
   "files": {
     "LICENSE": {
       "bytes": 33878,
@@ -38,8 +38,8 @@
       "sha256": "2d5f3bbba656c009fe9f2472fc10f44f85ce7a70799fffb9a929784836e40262"
     },
     "node_firewall.py": {
-      "bytes": 34576,
-      "sha256": "43fa6f0e17b93a0a55d4f591b4b7d0c2bd977bb11c04708c4a9ef5aff1045cff"
+      "bytes": 28988,
+      "sha256": "53271798676270557d2d892fd7b1b28211f4f5219f99db8c5054b253ed43611f"
     },
     "node_site.py": {
       "bytes": 34181,
@@ -95,5 +95,5 @@
     }
   },
   "schema": 1,
-  "version": "1.2.187"
+  "version": "1.2.188"
 }

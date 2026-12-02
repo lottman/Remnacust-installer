@@ -12,7 +12,6 @@ import unittest
 
 INSTALLER = Path(__file__).resolve().parents[1] / 'installer.sh'
 CONFIRM_PROMPT = 'Продолжить? y/n [n]: '
-PUBLIC_NODE_PORTS_PROMPT = 'TCP-порты прямого доступа клиентов (пример 443,8443; Enter — через главный сервер): '
 COLORED_CHOICES = '\x1b[1;32my\x1b[0m/\x1b[1;31mn\x1b[0m [\x1b[1;31mn\x1b[0m]: '
 
 
@@ -120,8 +119,7 @@ class InputWorkflowTests(unittest.TestCase):
     def test_node_domain_confirmation_eof_does_not_continue_without_tls(self):
         command = ('source "$1"; HELPER="$(dirname "$1")/runtime.py"; COMPONENT=node; PORT=2222; PANEL_IP=1.1.1.1; '
                    'if certificate_wizard; then printf UNEXPECTED-CONTINUATION; fi')
-        code, output = self.terminal(command, [(PUBLIC_NODE_PORTS_PROMPT, '\n'),
-                                              ('Настроить TLS/XHTTP на ноде? y/n [n]: ', 'y\n'),
+        code, output = self.terminal(command, [('Настроить TLS/XHTTP на ноде? y/n [n]: ', 'y\n'),
                                               ('Домен ноды: ', 'node.example.com\n'),
                                               ('Использовать домен node.example.com? y/n [y]: ', b'\x04')])
         self.assertNotIn('UNEXPECTED-CONTINUATION', output)
@@ -151,8 +149,7 @@ class InputWorkflowTests(unittest.TestCase):
     def test_email_repeats_empty_and_invalid_answers_without_advancing_tls_wizard(self):
         command = 'source "$1"; WORK="$2"; COMPONENT=node; PORT=2222; PANEL_IP=1.1.1.1; NODE_DOMAIN=edge.example.com; TLS_METHOD=http; certificate_wizard; printf "EMAIL=%s" "$EMAIL"'
         prompt = "Email для Let's Encrypt: "
-        code, output = self.terminal(command, [(PUBLIC_NODE_PORTS_PROMPT, '\n'),
-                                              (prompt, '\n'), (prompt, '\n'), (prompt, 'invalid\n'), (prompt, ' test@example.com  \n')])
+        code, output = self.terminal(command, [(prompt, '\n'), (prompt, '\n'), (prompt, 'invalid\n'), (prompt, ' test@example.com  \n')])
         self.assertEqual(code, 0, output)
         self.assertIn('EMAIL=test@example.com', output)
 
@@ -358,8 +355,7 @@ class InputWorkflowTests(unittest.TestCase):
         for command, prompt, result in commands:
             with self.subTest(prompt=prompt):
                 reply = 'y\n' if result == 'ACTION-CONFIRMED' else 'n\n'
-                exchanges = [] if result == 'ACTION-CONFIRMED' else [(PUBLIC_NODE_PORTS_PROMPT, '\n')]
-                code, output = self.terminal(command, [*exchanges, (prompt + COLORED_CHOICES, reply)], color=True)
+                code, output = self.terminal(command, [(prompt + COLORED_CHOICES, reply)], color=True)
                 self.assertEqual(code, 0, output)
                 self.assertIn(result, output)
                 self.assertNotIn('yes/y', output)
@@ -583,8 +579,7 @@ main "$@"
     def test_node_tls_prompt_uses_the_same_yes_no_answers(self):
         command = ('source "$1"; WORK="$2"; HELPER="$(dirname "$1")/runtime.py"; COMPONENT=node; PORT=2222; PANEL_IP=1.1.1.1; TLS_METHOD=existing; '
                    'CERT_FILE=/test/cert; KEY_FILE=/test/key; certificate_wizard; printf "NODE-DOMAIN=%s" "$NODE_DOMAIN"')
-        code, output = self.terminal(command, [(PUBLIC_NODE_PORTS_PROMPT, '\n'),
-                                              ('Настроить TLS/XHTTP на ноде? y/n [n]: ', 'д\n'),
+        code, output = self.terminal(command, [('Настроить TLS/XHTTP на ноде? y/n [n]: ', 'д\n'),
                                               ('Домен ноды: ', 'edge.example.com\n'),
                                               ('Использовать домен edge.example.com? y/n [y]: ', '\n')])
         self.assertEqual(code, 0, output)
