@@ -86,6 +86,7 @@ class NodeMigrationWizardTests(unittest.TestCase):
                    'installed_helper() { :; }; prepare_helpers_install() { :; }; resolve_release() { return 77; }; '
                    'certificate_wizard; release_source')
         code, output = self.terminal(command, [
+            ('TCP-порты прямого доступа клиентов (пример 443,8443; Enter — через главный сервер): ', '\n'),
             ('Настроить TLS/XHTTP на ноде? y/n [n]: ', 'y\n'),
             ('Домен ноды: ', 'edge.example.com\n'),
             ('Использовать домен edge.example.com? y/n [y]: ', '\n')])
@@ -96,8 +97,9 @@ class NodeMigrationWizardTests(unittest.TestCase):
         for action in ('install-node', 'migrate-remnawave-node'):
             command = (self.command() + f'ACTION={action}; NODE_SITE_MODE=""; PORT=7289; PANEL_IP=192.0.2.1; '
                        'TLS_METHOD=existing; CERT_FILE=/fixture/cert; KEY_FILE=/fixture/key; '
-                       'certificate_wizard; printf "PORTS=%s|%s|%s|%s" "$PORT" "$NODE_SITE_MODE" "$NODE_SITE_PORT" "$NODE_INBOUND_PORT"')
+                       'certificate_wizard; printf "PORTS=%s|%s|%s|%s|%s" "$PORT" "$NODE_SITE_MODE" "$NODE_SITE_PORT" "$NODE_INBOUND_PORT" "$NODE_PUBLIC_TCP_PORTS"')
             code, output = self.terminal(command, [
+                ('TCP-порты прямого доступа клиентов (пример 443,8443; Enter — через главный сервер): ', '443,8443\n'),
                 ('Настроить TLS/XHTTP на ноде? y/n [n]: ', 'y\n'),
                 ('Домен ноды: ', 'edge.example.com\n'),
                 ('Использовать домен edge.example.com? y/n [y]: ', '\n'),
@@ -105,7 +107,7 @@ class NodeMigrationWizardTests(unittest.TestCase):
                 ('Порт HTTPS-сайта [443]: ', '4433\n'),
                 ('Порт входа Xray в профиле панели [8443]: ', '8444\n')])
             self.assertEqual(code, 0, output)
-            self.assertIn('PORTS=7289|standalone|4433|8444', output)
+            self.assertIn('PORTS=7289|standalone|4433|8444|443,8443', output)
 
     def test_rediscovery_preserves_site_ports_only_for_same_installation(self):
         deploy = self.root / 'deployment'
