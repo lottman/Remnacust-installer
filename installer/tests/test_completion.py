@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -9,10 +10,10 @@ INSTALLER = Path(__file__).resolve().parents[1] / 'installer.sh'
 
 class CompletionTests(unittest.TestCase):
     def summary(self, component='panel', proxy='caddy', tls=None, action='install-panel', api_port=None,
-                subscriptions=None, primary=None):
+                subscriptions=None, primary=None, service='remnawave'):
         with tempfile.TemporaryDirectory(prefix='remnacust-completion-') as directory:
             root = Path(directory)
-            deploy = root / 'deployment'
+            deploy = root / 'deployment with spaces'
             deploy.mkdir()
             (deploy / '.env').write_text('APP_SECRET=DO-NOT-PRINT\nPOSTGRES_PASSWORD=DO-NOT-PRINT\n'
                                        'SECRET_KEY=DO-NOT-PRINT\nFRONT_END_DOMAIN=https://panel.example.org\nNODE_PORT=2222\n')
@@ -20,7 +21,8 @@ class CompletionTests(unittest.TestCase):
                 with (deploy / '.env').open('a') as stream:
                     stream.write('SUB_PUBLIC_DOMAIN=' + primary + '\n')
             state = {'component': component, 'directory': str(deploy), 'project': 'remnacust-' + component,
-                     'proxy': proxy, 'nodeDomain': 'edge.example.org' if component == 'node' else ''}
+                     'proxy': proxy, 'nodeDomain': 'edge.example.org' if component == 'node' else '',
+                     'mainService': service, 'composeFiles': [str(deploy / 'docker-compose.yml')]}
             if tls: state['tls'] = tls
             if subscriptions is not None:
                 state['subscriptionUrls'] = subscriptions
@@ -44,6 +46,18 @@ class CompletionTests(unittest.TestCase):
                       'Файл настроек:', '/data', 'автоматически', 'status --component panel']:
             self.assertIn(value, output)
         self.assertNotIn('генератор в форме', output)
+
+    def test_setup_token_instructions_use_registered_compose_project_without_printing_the_token(self):
+        output = self.summary(service='remnawave-rest-api')
+        command = next(line[line.index('docker compose'):] for line in output.splitlines() if 'docker compose' in line)
+        args = shlex.split(command)
+        self.assertEqual(args[:4], ['docker', 'compose', '--project-name', 'remnacust-panel'])
+        self.assertEqual(args[4], '--project-directory')
+        self.assertTrue(args[5].endswith('deployment with spaces'))
+        self.assertEqual(args[6:8], ['-f', str(Path(args[5]) / 'docker-compose.yml')])
+        self.assertEqual(args[8:], ['exec', '-T', 'remnawave-rest-api', 'node', '/opt/app/dist/admin-setup-token.js'])
+        self.assertIn('Токен настройки администратора', output)
+        self.assertIn('Пароль аккаунта:', output)
 
     def test_primary_and_additional_subscription_urls_are_visible(self):
         for action in ['install-panel', 'upgrade-panel']:
@@ -86,6 +100,7 @@ class CompletionTests(unittest.TestCase):
         self.assertIn('https://panel.example.org', output)
         self.assertIn('Прежние имя пользователя и пароль', output)
         self.assertNotIn('Создайте аккаунт', output)
+        self.assertNotIn('admin-setup-token.js', output)
 
     def test_node_upgrade_shows_live_port_and_managed_compose_despite_stale_env(self):
         output = self.summary(component='node', action='upgrade-node', api_port=72)
@@ -93,6 +108,7 @@ class CompletionTests(unittest.TestCase):
         self.assertNotIn('TCP 2222', output)
         self.assertIn('compose.remnacust.json', output)
         self.assertIn('Сохранён из прежнего контейнера', output)
+        self.assertNotIn('admin-setup-token.js', output)
 
 if __name__ == '__main__':
     unittest.main()

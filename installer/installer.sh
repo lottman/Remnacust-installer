@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 umask 077
 export PYTHONDONTWRITEBYTECODE=1
-HELPER_BUNDLE_SHA256='db4344a16bc82c18eb55f2694c791d7def39bb28fa1609a9c4550e3b117632dc'
+HELPER_BUNDLE_SHA256='e64965e2df43a329f10cbf83169f9015f5cd2638d0d3cc8343dfa144f6d9cc56'
 ENTRY_SCRIPT_PATH="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/${BASH_SOURCE[0]##*/}"
 HELPER_ROOT='' HELPER_ENTRY='' INSTALLED_HELPER_ROOT=''
 
@@ -3185,7 +3185,7 @@ completion_row() {
 completion_summary() {
     local -a details=()
     python3 - "$STATE" "$DOMAIN" "$NODE_DOMAIN" "$PORT" "$PROXY" "$TLS_METHOD" "$CERT_FILE" "$KEY_FILE" > "$WORK/completion-details" <<'PY'
-import json,sys
+import json,shlex,sys
 from pathlib import Path
 s=json.load(open(sys.argv[1]));directory=s['directory'];env={}
 p=Path(directory)/'.env'
@@ -3201,7 +3201,15 @@ primary=env.get('SUB_PUBLIC_DOMAIN','')
 if primary:
  primary=primary if primary.startswith(('http://','https://')) else 'https://'+primary
  subscriptions=[primary]+[url for url in subscriptions[1:] if url!=primary]
-for value in [directory,panel,sys.argv[3] or s.get('nodeDomain',''),s.get('apiPort') or s.get('nodePort') or s.get('port') or sys.argv[4] or env.get('NODE_PORT',''),s.get('proxy',sys.argv[5]),tls.get('method',sys.argv[6]),tls.get('certificate',sys.argv[7]),tls.get('key',sys.argv[8]),', '.join(s.get('composeFiles',[])),', '.join(subscriptions)]:
+files=s.get('composeFiles',[])
+setup_command=''
+if s.get('component')=='panel' and files and s.get('project') and s.get('mainService'):
+ args=['docker','compose','--project-name',s['project'],'--project-directory',directory]
+ for file in files:
+  args.extend(['-f',file])
+ args.extend(['exec','-T',s['mainService'],'node','/opt/app/dist/admin-setup-token.js'])
+ setup_command=shlex.join(args)
+for value in [directory,panel,sys.argv[3] or s.get('nodeDomain',''),s.get('apiPort') or s.get('nodePort') or s.get('port') or sys.argv[4] or env.get('NODE_PORT',''),s.get('proxy',sys.argv[5]),tls.get('method',sys.argv[6]),tls.get('certificate',sys.argv[7]),tls.get('key',sys.argv[8]),', '.join(files),', '.join(subscriptions),setup_command]:
  print(str(value).replace('\n',' ').replace('\r',' '))
 PY
     mapfile -t details < "$WORK/completion-details"
@@ -3221,7 +3229,11 @@ PY
         fi
         if [[ $ACTION == install-panel ]]; then
             completion_row 'Администратор:' 'Создайте аккаунт при первом входе'
-            completion_row 'Пароль:' 'От 24 символов: A–Z, a–z и цифры'
+            completion_row 'Пароль аккаунта:' 'От 24 символов: A–Z, a–z и цифры'
+            if [[ -n ${details[10]} ]]; then
+                completion_row 'Токен настройки администратора:' 'Если форма запрашивает токен, выполните команду и вставьте полученное значение'
+                completion_row 'Команда на сервере:' "${details[10]}"
+            fi
             if [[ -f $directory/backup-password.txt && ! -L $directory/backup-password.txt ]]; then
                 completion_row 'Пароль резервных копий:' "$(cat "$directory/backup-password.txt")"
                 completion_row 'Сохранён в файле:' "$directory/backup-password.txt · доступ только root"
