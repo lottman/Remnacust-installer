@@ -61,7 +61,7 @@ class InstallEntryTests(unittest.TestCase):
 
     def test_real_menu_accepts_operator_input_through_process_substitution(self):
         master, slave = pty.openpty()
-        process = subprocess.Popen(['bash', '-c', 'bash <(cat "$1") @ install', 'fixture', str(ROOT / 'Install.sh')], stdin=slave, stdout=slave, stderr=slave, env=self.env)
+        process = subprocess.Popen(['bash', '-c', 'bash <(cat "$1")', 'fixture', str(ROOT / 'Install.sh')], stdin=slave, stdout=slave, stderr=slave, env=self.env)
         os.close(slave)
         output = b''
         answered = False

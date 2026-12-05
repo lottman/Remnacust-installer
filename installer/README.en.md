@@ -11,7 +11,7 @@ Installer 1.2.180 supports Ubuntu 22.04/24.04/26.04 LTS and Debian 12/13, amd64/
 Download the latest stable installer and open its interactive menu:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ install
+bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh)
 ```
 
 ## Discovered node IP addresses
@@ -56,12 +56,10 @@ Official references: [Docker IPv6](https://docs.docker.com/engine/daemon/ipv6/),
 ## First installation
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ install-panel
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ install-node
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ install-subscription-page
+bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh)
 ```
 
-The command downloads the latest stable installer. Press Enter at the version prompt to select Latest; `--version` is only needed to pin a specific release.
+The command downloads the latest stable installer. Choose the panel, node or subscription page in the menu. Press Enter at the version prompt to select Latest; `--version` is only needed to pin a specific release.
 
 Required empty answers are requested again. Domain confirmation defaults to `y`; other y/n questions use their displayed default. For automation supply all required values, `--yes` and an explicit `--subscription-page` or `--no-subscription-page` choice. `--yes` does not select dpkg configuration answers.
 
@@ -137,8 +135,12 @@ In the panel, subscription domains are under **Subscription → Settings → Sub
 sudo remnacust upgrade-panel
 sudo remnacust upgrade-node
 sudo remnacust upgrade-subscription-page --page-id ID
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ migrate-remnawave-panel --container remnawave
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ migrate-remnawave-node --container remnanode
+```
+
+For migration, open the installer menu and select **Панель из Remnawave** (Remnawave panel) or **Нода из Remnawave** (Remnawave node).
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh)
 ```
 
 Updates preserve configuration, mounts and secrets. The panel gets a consistent PostgreSQL backup before application shutdown. Node/Core replacement can interrupt connections; updating the panel alone does not update remote Core. Confirm the running managed Core version after an agent update.

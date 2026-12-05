@@ -66,18 +66,10 @@ Panel 1.1.7.140 и Node 1.1.39 поддерживают обнаружение I
 Подготовьте домен и его DNS-записи. Для подписок нужен отдельный публичный адрес. Сохраните SSH-доступ; API, БД и кеш не должны быть открыты всему интернету.
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ install
+bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh)
 ```
 
-Команда загружает самодостаточный `Install.sh`. `@ install` открывает меню; для прямого выбора укажите `@ install-node`, `@ install-panel` или `@ install-subscription-page`. Проверенный комплект помощников уже встроен, ввод ответов работает в терминале. В вопросе о версии нажмите Enter для Latest; `--version` нужен только для выбора конкретного выпуска.
-
-Либо сразу выберите действие:
-
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ install-panel
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ install-node
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ install-subscription-page
-```
+Команда открывает меню последнего стабильного установщика. Выберите панель, ноду или страницу подписки. В вопросе о версии нажмите Enter для Latest.
 
 Панель отдельно спрашивает, устанавливать ли сайт подписки. Обязательные пустые поля запрашиваются повторно; после домена показывается подтверждение с default `y`. Для автоматизации указывайте все обязательные параметры, `--yes` и явный выбор `--subscription-page` / `--no-subscription-page`. Свой reverse proxy: `--proxy existing`.
 

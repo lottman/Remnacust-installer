@@ -66,18 +66,10 @@ Panel **1.1.7.126** was tested on PostgreSQL **14.25, 15.20, 16.16, 17.12 and 18
 Prepare a hostname and DNS records. Subscriptions need a separate public address. Preserve SSH access; do not expose the API, database or cache to the entire internet.
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ install
+bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh)
 ```
 
-The command downloads the self-contained `Install.sh`. `@ install` opens the menu; use `@ install-node`, `@ install-panel` or `@ install-subscription-page` to choose directly. Verified helpers are already bundled and terminal input remains available. Press Enter at the version prompt to select Latest; `--version` is only needed to pin a specific release.
-
-Or choose an action directly:
-
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ install-panel
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ install-node
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ install-subscription-page
-```
+The command opens the latest stable installer menu. Choose the panel, node or subscription page. Press Enter at the version prompt to select Latest.
 
 Panel installation asks separately whether to install the subscription website. Empty required answers are requested again; domain confirmation defaults to `y`. Automation must specify required inputs, `--yes` and `--subscription-page` or `--no-subscription-page`. Use `--proxy existing` for your own reverse proxy.
 

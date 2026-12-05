@@ -9,7 +9,7 @@
 Скачать последний стабильный установщик и открыть его интерактивное меню:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ install
+bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh)
 ```
 
 ## Основной домен подписки и .env
@@ -86,12 +86,10 @@ CLI сохраняет один `logs/installer-<компонент>.log` до �
 ## Установка
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ install-panel
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ install-node
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ install-subscription-page
+bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh)
 ```
 
-Команда скачивает последний стабильный установщик. В вопросе о версии нажмите Enter для Latest; `--version` нужен только для выбора конкретного выпуска.
+Команда скачивает последний стабильный установщик. В меню выберите панель, ноду или страницу подписки. В вопросе о версии нажмите Enter для Latest; `--version` нужен только для выбора конкретного выпуска.
 
 Обязательные пустые поля запрашиваются повторно; y/n следует своему показанному default. Домен подтверждается отдельно с default `y`. При автоматизации используйте `--yes` вместе со всеми необходимыми параметрами и явным выбором `--subscription-page` / `--no-subscription-page`.
 
@@ -172,8 +170,12 @@ sudo remnacust change-domain --component subscription-page --page-id ID --domain
 sudo remnacust upgrade-panel
 sudo remnacust upgrade-node
 sudo remnacust upgrade-subscription-page --page-id ID
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ migrate-remnawave-panel --container remnawave
-bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh) @ migrate-remnawave-node --container remnanode
+```
+
+Для переноса откройте меню установщика и выберите **Панель из Remnawave** или **Нода из Remnawave**.
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/main/Install.sh)
 ```
 
 При обновлении сохраняются конфигурация, mounts и секреты. Панель получает согласованную копию PostgreSQL до остановки приложений. Обновление агента и бинарника Xray может прервать клиентские соединения; обновление одной панели не обновляет удалённый Core.
