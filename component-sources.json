@@ -1,8 +1,8 @@
 {
   "panel": {
     "repository": "lottman/Remnacust-panel",
-    "commit": "d4cef341182cad5d94926a4b13428fddd4028707",
-    "version": "1.1.7.152"
+    "commit": "35fc5feeba023af532e7e269363c545317f7d05d",
+    "version": "1.1.7.153"
   },
   "node": {
     "repository": "lottman/Remnacust-node",
