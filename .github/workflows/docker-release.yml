@@ -183,7 +183,23 @@ jobs:
             python3 scripts/check-panel-build-metadata.py --image "$IMAGE" --version "$EXPECTED_VERSION" --commit "$EXPECTED_COMMIT" --branch main --build-time "$BUILD_TIME" --build-number "$GITHUB_RUN_NUMBER"
             bash scripts/check-panel-runtime.sh "$IMAGE" "$EXPECTED_VERSION"
           fi
-          docker push "$IMAGE"
+          if push_output=$(docker push "$IMAGE" 2>&1); then
+            printf '%s\n' "$push_output"
+          else
+            printf '%s\n' "$push_output" >&2
+            if ! grep -Eqi 'unknown blob|blob unknown' <<< "$push_output"; then
+              exit 1
+            fi
+            expected_id=$(docker image inspect --format '{{.Id}}' "$IMAGE")
+            if ! command -v skopeo >/dev/null 2>&1; then
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends skopeo
+            fi
+            auth_file="${DOCKER_CONFIG:-$HOME/.docker}/config.json"
+            skopeo copy --retry-times 3 --dest-authfile "$auth_file" "docker-daemon:$IMAGE" "docker://$IMAGE"
+            docker pull --platform "linux/$ARCHITECTURE" "$IMAGE"
+            test "$(docker image inspect --format '{{.Id}}' "$IMAGE")" = "$expected_id"
+          fi
           python3 scripts/export-image.py --source source --component "$COMPONENT" --architecture "$ARCHITECTURE" --tag "$RELEASE_TAG" --output exported
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
