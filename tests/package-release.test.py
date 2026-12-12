@@ -19,7 +19,7 @@ def fixture_helpers(root):
         path=root/name if name in {'LICENSE','NOTICE.md'} else directory/name
         if not path.exists():path.write_bytes(b'fixture\n')
     (directory/'helper_bundle.py').write_bytes(Path(helper_spec.origin).read_bytes())
-    (directory/'installer.sh').write_bytes(b"#!/usr/bin/env bash\nHELPER_BUNDLE_SHA256='"+b'0'*64+b"'\n# fixture\nexit 0\n")
+    (directory/'installer.sh').write_bytes(b"#!/usr/bin/env bash\nHELPER_BUNDLE_SHA256='"+b'0'*64+b"'\n# fixture\nbash -s -- auto <<'REMNACUST_NODE_OPTIMIZER'\nexit 0\nREMNACUST_NODE_OPTIMIZER\nexit 0\n")
     helpers.sync(root)
     entry,raw,files=helpers.source_bundle(root)
     (directory/'installer.sh').write_bytes(helpers.render(entry,raw,files))
@@ -34,6 +34,7 @@ class ReleaseTests(unittest.TestCase):
             files={'VERSION':'1.1.1\n'}
             if kind=='panel':
                 files.update({p+'/package.json':'{"version":"1.1.1"}' for p in ['panel/frontend','panel/backend','subscription-page/frontend','subscription-page/backend']})
+                files[module.NODE_OPTIMIZER]='exit 0\n'
                 files.update({'panel/Dockerfile':'FROM scratch\n','panel/backend/.env.sample':'SAMPLE=example\n',
                               'docs/COMPATIBILITY.md':'| Backend и frontend | 1.1.1 | fixture |\n| Агент ноды | 1.1.1-remnacust | fixture |\n| Ядро | 1.1.1 | fixture |\n'})
             elif kind=='node':
@@ -76,6 +77,19 @@ class ReleaseTests(unittest.TestCase):
                         'remnacust_certificate_compression_test.go':'package tls\n'})
         return {'xray/go.mod':'module github.com/xtls/xray-core\nreplace github.com/refraction-networking/utls => ../vendor/utls\n',
                 **{'vendor/utls/'+name:data for name,data in sources.items()}}
+    def test_pinned_node_optimizer_must_match_installer(self):
+        directory=self.parent/'Remnacust-panel'
+        for script,error in [('exit 1\n','optimizer differs'),('','Missing release source')]:
+            with self.subTest(script=script):
+                self.write(directory,{module.NODE_OPTIMIZER:script})
+                self.git(directory,'add','.')
+                self.git(directory,'commit','-m','Changed optimizer')
+                self.lock['panel']['commit']=self.git(directory,'rev-parse','HEAD').strip()
+                self.write(self.root,{'component-sources.json':json.dumps(self.lock)})
+                self.retag()
+                with self.assertRaisesRegex(ValueError,error):
+                    module.package(self.root,'v1.1.1',self.parent,check=True)
+
     def test_node_image_lifecycle_gate_is_packaged_from_the_exact_pin(self):
         node=self.parent/'Remnacust-node'
         self.write(node,{'scripts/test-node-startup.sh':'#!/usr/bin/env bash\nexit 42\n'})

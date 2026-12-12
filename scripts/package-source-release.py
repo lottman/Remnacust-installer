@@ -14,6 +14,7 @@ import urllib.request
 REPOSITORIES = {kind: f'lottman/Remnacust-{kind}' for kind in ('panel', 'node', 'core')}
 PREFIXES = {'panel': ('panel/', 'subscription-page/', 'images/'),
             'node': ('node/',), 'core': ('xray/', 'editor/', 'vendor/olcrtc/', 'vendor/utls/', 'upstream-security/')}
+NODE_OPTIMIZER = 'panel/frontend/src/shared/ui/forms/nodes/base-node-form/node-optimizer.sh'
 COMPONENT_FILES = {'panel': {'docs/COMPATIBILITY.md'}, 'node': {'scripts/test-node-startup.sh'}}
 
 
@@ -204,7 +205,9 @@ def package(root, tag, local_sources=None, check=False):
                 if name in files:
                     raise ValueError('Overlapping source: ' + name)
                 files[name] = data
-    optimizer = files['panel/frontend/src/shared/ui/forms/nodes/base-node-form/node-optimizer.sh'].rstrip(b'\n')
+    optimizer = files.get(NODE_OPTIMIZER, b'').rstrip(b'\n')
+    if not optimizer:
+        raise ValueError('Missing release source: ' + NODE_OPTIMIZER)
     if b"<<'REMNACUST_NODE_OPTIMIZER'\n" + optimizer + b'\nREMNACUST_NODE_OPTIMIZER\n' not in files['installer/installer.sh']:
         raise ValueError('Installer node optimizer differs from the pinned panel script')
     if b'\r' in files['installer/installer.sh']:
