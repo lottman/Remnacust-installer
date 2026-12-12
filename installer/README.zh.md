@@ -2,7 +2,7 @@
 
 [Русский](README.md) · [English](README.en.md) · [فارسی](README.fa.md) · [简体中文](README.zh.md)
 
-1.2.200 套件包含 Panel/Page 1.1.7.155、Node 1.1.43 和基于 Xray v26.11.9 的 Core 1.1.24。安装器支持 Ubuntu 22.04/24.04/26.04 LTS、Debian 12/13，以及 amd64/arm64 架构。安装使用预构建 Docker 镜像，无需在 VPS 上编译。安装器交互提示目前使用俄语。
+1.2.201 套件包含 Panel/Page 1.1.7.156、Node 1.1.43 和基于 Xray v26.11.9 的 Core 1.1.24。安装器支持 Ubuntu 22.04/24.04/26.04 LTS、Debian 12/13，以及 amd64/arm64 架构。安装使用预构建 Docker 镜像，无需在 VPS 上编译。安装器交互提示目前使用俄语。
 
 ## 更新与设置保留
 
@@ -23,3 +23,5 @@ IP 发现需要 Panel 1.1.7.127 或更新版本以及 Node 1.1.38 或更新版�
 ## 安全诊断
 
 geofile 返回 404 时，先检查 Page 版本及代理是否转发公开路径。不要在日志或诊断输出中打印令牌、私有前缀或用户私有地址。不要通过关闭身份验证、证书校验或已配置的 SOCKS5 来规避错误。[发行说明](../docs/releases/1.2.176.md)。
+
+默认安装目录 /opt/remnacust 下安装、迁移或升级节点时会自动调整主机参数。内存小于 2 GiB 或可用内存不超过 15% 时选择 safe，否则选择 balanced。保留现有配置和高于 131072 的连接跟踪上限。请用 `sysctl net.netfilter.nf_conntrack_max` 验证。已有部署请单独安排系统和 Docker 更新。

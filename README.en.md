@@ -34,20 +34,20 @@ Checked on **November 22, 2026**:
 
 | Component | Version |
 | --- | --- |
-| [Installer / Docker bundle](https://github.com/lottman/Remnacust-installer/releases/tag/v1.2.200) | 1.2.200 |
-| [Panel / subscription website](https://github.com/lottman/Remnacust-panel/releases/tag/v1.1.7.155) | 1.1.7.155 |
+| [Installer / Docker bundle](https://github.com/lottman/Remnacust-installer/releases/tag/v1.2.201) | 1.2.201 |
+| [Panel / subscription website](https://github.com/lottman/Remnacust-panel/releases/tag/v1.1.7.156) | 1.1.7.156 |
 | [Node](https://github.com/lottman/Remnacust-node/releases/tag/v1.1.43) | 1.1.43 |
 | [Core / editor](https://github.com/lottman/Remnacust-core/releases/tag/v1.1.24) | 1.1.24, Xray v26.11.9 |
 
 The installer version is not the panel version. Updating one component does not automatically replace the others. Pinned sources: [component-sources.json](component-sources.json). A README update does not create a new application release.
 
-Panel 1.1.7.155 and Node 1.1.43 support node IPv4 and IPv6 discovery. A successful complete check every 30 minutes or an explicit rescan adds new addresses and removes previously discovered IPs missing from the node's response. Manual IPs never confirmed by the node, including NAT addresses, and DNS names remain; disabled flags and priority of retained addresses are preserved. Update the panel and node separately. [Managing the address list](installer/README.en.md#discovered-node-ip-addresses).
+Panel 1.1.7.156 and Node 1.1.43 support node IPv4 and IPv6 discovery. A successful complete check every 30 minutes or an explicit rescan adds new addresses and removes previously discovered IPs missing from the node's response. Manual IPs never confirmed by the node, including NAT addresses, and DNS names remain; disabled flags and priority of retained addresses are preserved. Update the panel and node separately. [Managing the address list](installer/README.en.md#discovered-node-ip-addresses).
 
 ## Requirements
 
 | Item | Minimum or planning allocation |
 | --- | --- |
-| Installer 1.2.200 OS | Ubuntu 22.04 / 24.04 / 26.04 LTS; Debian 12 / 13 |
+| Installer 1.2.201 OS | Ubuntu 22.04 / 24.04 / 26.04 LTS; Debian 12 / 13 |
 | Architecture | Linux amd64 or arm64 |
 | Panel with database/cache | At least 2 CPU, 2 GiB RAM and 20 GiB storage; 4 CPU / 4 GiB recommended, plus backup headroom |
 | Node | At least 1 CPU / 1 GiB RAM, with headroom for Xray connections/rules |
@@ -113,7 +113,7 @@ Run `sudo remnacust configure-node-site` to choose another random theme, keeping
 
 ## System packages and certificates
 
-CLI actions first refresh package indexes and run `apt-get upgrade -y --with-new-pkgs`, except release verification (`--check-release`) and background panel updates launched by its service. APT confirmation is automatic; dpkg questions about configuration or keyboard layout remain interactive. `--yes` does not choose these settings. Opening the menu, help, exit and `--dry-run` do not change packages.
+When the deployment is registered, an existing container is specified, or the default installation detects a local Docker socket, the installer skips the system-wide APT upgrade. Schedule OS and Docker maintenance separately. Required missing packages may still be installed. On a clean server without Docker, cLI actions first refresh package indexes and run `apt-get upgrade -y --with-new-pkgs`, except release verification (`--check-release`) and background panel updates launched by its service. APT confirmation is automatic; dpkg questions about configuration or keyboard layout remain interactive. `--yes` does not choose these settings. Opening the menu, help, exit and `--dry-run` do not change packages.
 
 Background panel updates are not blocked by pending OS packages: they update the application and log that OS maintenance is deferred to SSH. Other commands without a terminal still require SSH for package changes. The script never reboots the server automatically, but package upgrades can restart services. A new Linux kernel takes effect after a separate reboot. An already installed 1.2.137 agent needs a one-time installer update through SSH to receive this fix.
 
@@ -154,7 +154,7 @@ Restore retains the installed application version and restores the database with
 
 [CLI parameters](installer/README.en.md) · [Installation/maintenance](docs/INSTALLER.md) · [Panel](https://github.com/lottman/Remnacust-panel) · [Node](https://github.com/lottman/Remnacust-node) · [Core](https://github.com/lottman/Remnacust-core).
 
-Debian 12/13 support is available since Installer 1.2.137, using the official Docker repository for the host OS. [Current release notes (RU)](docs/releases/1.2.200.md) · [Development/publishing](docs/PUBLISHING.md). README changes do not update servers.
+Debian 12/13 support is available since Installer 1.2.137, using the official Docker repository for the host OS. [Current release notes (RU)](docs/releases/1.2.201.md) · [Development/publishing](docs/PUBLISHING.md). README changes do not update servers.
 
 Component licenses and attribution are preserved. [LICENSE](LICENSE) · [NOTICE.md](NOTICE.md) · [Project support](https://t.me/lottman).
 
@@ -165,3 +165,5 @@ NeedRestart lists pending service restarts. It does not restart services or rebo
 ### Migrate an existing Remnawave subscription page
 
 On the server hosting that page, choose **Migration → Subscription page from Remnawave**, or run `sudo remnacust migrate-remnawave-subscription-page`. Use `--container NAME` or `--directory /opt/subscription-page` to select a specific Compose deployment. The installer preserves its panel URL, API token, ports, networks, mounts and running/stopped state; it does not update the panel. Other services in the project remain running. A failed readiness check restores the previous page configuration. Official Remnawave and earlier Remnacust images are recognized, including digest-pinned images in the old /opt/remnawave directory. Existing .env values are preserved; the panel URL and API token are requested only when missing or malformed. If no source is found without an explicit --container/--directory, the new-install wizard opens. An explicitly selected unknown source is not changed. Afterwards use `upgrade-subscription-page`; use `configure-subscription-page` to change the panel connection.
+
+**Node tuning.** On installation, migration and upgrade under /opt/remnacust the installer applies safe with less than 2 GiB of RAM or at most 15% available, otherwise balanced. It preserves an existing profile. Check `sysctl net.netfilter.nf_conntrack_max` on the host. The installer raises lower values to 131072. Check the installation log for kernel restrictions.

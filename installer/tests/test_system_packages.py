@@ -66,6 +66,21 @@ class SystemPackageTests(unittest.TestCase):
         path = self.root / 'calls'
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
+    def test_existing_installations_skip_global_upgrades(self):
+        for component in ('node', 'panel', 'subscription-page'):
+            registry = self.root / 'installation' / 'registry'
+            registry.mkdir(parents=True, exist_ok=True)
+            record = registry / (component + '.json')
+            record.write_text('{}')
+            result = self.run_shell(SETUP + 'update_system_packages; printf ACTION-CONTINUED')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('ACTION-CONTINUED', result.stdout)
+            self.assertEqual(self.calls(), [])
+            record.unlink()
+        result = self.run_shell(SETUP + 'CONTAINER=existing; update_system_packages')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), [])
+
     def test_terminal_displays_questions_and_reads_operator_answers_even_with_yes(self):
         os.environ['PACKAGE_QUESTIONS'] = '1'
         os.environ['DEBIAN_FRONTEND'] = 'noninteractive'

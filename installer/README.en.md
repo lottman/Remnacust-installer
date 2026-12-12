@@ -2,9 +2,9 @@
 
 [Русский](README.md) · [English](README.en.md) · [فارسی](README.fa.md) · [简体中文](README.zh.md)
 
-Stable bundle: Installer **1.2.200**, Panel/website **1.1.7.155**, Node **1.1.43**, Core **1.1.24** / Xray v26.11.9. [Requirements and quick start](../README.en.md).
+Stable bundle: Installer **1.2.201**, Panel/website **1.1.7.156**, Node **1.1.43**, Core **1.1.24** / Xray v26.11.9. [Requirements and quick start](../README.en.md).
 
-Installer 1.2.200 supports Ubuntu 22.04/24.04/26.04 LTS and Debian 12/13, amd64/arm64. Docker is installed from the official repository for the host OS. Installer prompts currently use Russian. Run `sudo remnacust --help` for the complete command list.
+Installer 1.2.201 supports Ubuntu 22.04/24.04/26.04 LTS and Debian 12/13, amd64/arm64. Docker is installed from the official repository for the host OS. Installer prompts currently use Russian. Run `sudo remnacust --help` for the complete command list.
 
 ## Install ready components
 
@@ -155,7 +155,7 @@ Older Remnawave websites are discovered and migration is offered separately. Dom
 
 ## System packages
 
-Selected CLI actions run `apt-get update -y` and `apt-get upgrade -y --with-new-pkgs`, except read-only release verification (`--check-release`) and background panel updates launched by its service. Menu/help/exit and `--dry-run` do not change packages. APT continuation is automatic; package configuration choices remain interactive. SSH input and secret answers are not copied into the installer log.
+When the deployment is registered, an existing container is specified, or the default installation detects a local Docker socket, the installer skips the system-wide APT upgrade. Schedule OS and Docker maintenance separately. Required missing packages may still be installed. On a clean server without Docker, selected CLI actions run `apt-get update -y` and `apt-get upgrade -y --with-new-pkgs`, except read-only release verification (`--check-release`) and background panel updates launched by its service. Menu/help/exit and `--dry-run` do not change packages. APT continuation is automatic; package configuration choices remain interactive. SSH input and secret answers are not copied into the installer log.
 
 Background panel updates change application components and explicitly defer OS maintenance to a separate SSH session. Pending kernel packages do not block them. Other commands without a terminal still exit with code `75` when package changes require SSH; configuration answers are not guessed. There is no automatic server reboot, but upgraded packages can restart services. A new kernel takes effect only after reboot; check the distribution security bulletin for the actual package.
 
@@ -196,3 +196,5 @@ NeedRestart lists pending service restarts. It does not restart services or rebo
 On the server hosting that page, choose **Migration → Subscription page from Remnawave**, or run `sudo remnacust migrate-remnawave-subscription-page`. Use `--container NAME` or `--directory /opt/subscription-page` to select a specific Compose deployment. The installer preserves its panel URL, API token, ports, networks, mounts and running/stopped state; it does not update the panel. Other services in the project remain running. A failed readiness check restores the previous page configuration. Official Remnawave and earlier Remnacust images are recognized, including digest-pinned images in the old /opt/remnawave directory. Existing .env values are preserved; the panel URL and API token are requested only when missing or malformed. If no source is found without an explicit --container/--directory, the new-install wizard opens. An explicitly selected unknown source is not changed. Afterwards use `upgrade-subscription-page`; use `configure-subscription-page` to change the panel connection.
 
 After a successful update, unused Remnacust images are removed, including local `local/remnacust-*` images with a verified project source label. Current and previous images and images referenced by any existing container are retained. Foreign images and volumes are never removed. Database backups and manual archives are outside image cleanup; verify recovery before removing them separately.
+
+**Node tuning.** On installation, migration and upgrade under /opt/remnacust the installer applies safe with less than 2 GiB of RAM or at most 15% available, otherwise balanced. It preserves an existing profile. Check `sysctl net.netfilter.nf_conntrack_max` on the host. The installer raises lower values to 131072. Check the installation log for kernel restrictions. The previous limit is in `/var/lib/remnacust-conntrack/original`. For manual rollback during maintenance, inspect `/etc/sysctl.d/99-z-remnacust-conntrack.conf` and `/etc/modules-load.d/remnacust-conntrack.conf`. Remove only files created by the installer and check the active connection count before lowering the limit. Profile defaults are in `/var/lib/xera-node-optimizer/baseline`.

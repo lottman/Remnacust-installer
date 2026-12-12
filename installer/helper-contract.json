@@ -1,5 +1,5 @@
 {
-  "entry_sha256": "f743db1dad91bfcce6e8a54b79b97db5a6d545baf9604b502c873d4daee49acd",
+  "entry_sha256": "bf6c07fd1e7bff9945ca3d92157d5709398c19ede26d6bd8ea18380f4b7415df",
   "files": {
     "LICENSE": {
       "bytes": 33878,
@@ -95,5 +95,5 @@
     }
   },
   "schema": 1,
-  "version": "1.2.200"
+  "version": "1.2.201"
 }

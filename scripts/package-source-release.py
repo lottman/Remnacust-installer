@@ -204,6 +204,9 @@ def package(root, tag, local_sources=None, check=False):
                 if name in files:
                     raise ValueError('Overlapping source: ' + name)
                 files[name] = data
+    optimizer = files['panel/frontend/src/shared/ui/forms/nodes/base-node-form/node-optimizer.sh'].rstrip(b'\n')
+    if b"<<'REMNACUST_NODE_OPTIMIZER'\n" + optimizer + b'\nREMNACUST_NODE_OPTIMIZER\n' not in files['installer/installer.sh']:
+        raise ValueError('Installer node optimizer differs from the pinned panel script')
     if b'\r' in files['installer/installer.sh']:
         raise ValueError('Shell script requires LF: installer/installer.sh')
     helper_namespace = {'__name__': 'release_helper_bundle'}
