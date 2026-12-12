@@ -36,10 +36,10 @@ jobs:
         run: echo "build_time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           package-manager-cache: false
-      - name: Use npm 12.2.2
-        run: npm install --global --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org npm@12.2.2 && test "$(npm --version)" = "12.2.2"
+      - name: Use npm 12.2.3
+        run: npm install --global --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org npm@12.2.3 && test "$(npm --version)" = "12.2.3"
       - name: Load Docker test images from public mirror
         run: |
           for image in library/alpine:3.22 library/postgres:18.4 library/postgres:18.6 library/postgres:18.7 library/node:24.22.1-trixie-slim library/nginx:1.28-alpine library/caddy:2.11.9-alpine; do
@@ -167,10 +167,10 @@ jobs:
             printf '%s\n' "$version"
             grep -F "Xray $EXPECTED_CORE_VERSION " <<< "$version"
             grep -F "Remnacust-$EXPECTED_CORE_VERSION" <<< "$version"
-            grep -F 'go1.27.4 ' <<< "$version"
+            grep -F 'go1.27.5 ' <<< "$version"
             default_version=$(docker run --rm --entrypoint /usr/local/bin/xray-default "$IMAGE" version)
             grep -F 'Xray 26.11.9 ' <<< "$default_version"
-            grep -F 'go1.27.4 ' <<< "$default_version"
+            grep -F 'go1.27.5 ' <<< "$default_version"
             for enabled in false true; do
               capabilities=()
               if [ "$enabled" = true ]; then capabilities=(--cap-add NET_ADMIN); fi

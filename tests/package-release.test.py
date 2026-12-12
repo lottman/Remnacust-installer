@@ -92,7 +92,7 @@ class ReleaseTests(unittest.TestCase):
         contents=module.read_archive((destination/'remnacust-source-v1.1.1.tar.gz').read_bytes())
         for name,data in files.items():self.assertEqual(contents[name],data.encode())
     def test_combined_source_keeps_security_manifest_and_module_locks_from_exact_core_pin(self):
-        locks={'go.mod':'module github.com/xtls/xray-core\n\ngo 1.27.4\n',
+        locks={'go.mod':'module github.com/xtls/xray-core\n\ngo 1.27.5\n',
                'go.sum':'reviewed security module checksums\n'}
         manifest={'schemaVersion':1,'policy':'official-baseline-with-security-dependency-updates',
                   'upstreamVersion':'v26.11.9','upstreamCommit':'a'*40,
