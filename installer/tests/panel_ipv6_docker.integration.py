@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import runtime
 
 
-IMAGE = 'node:24.22.1-trixie-slim'
+IMAGE = 'node:26.15.0-trixie-slim'
 OWNER_LABEL = 'io.remnacust.test.panel-ipv6'
 APPLICATIONS = ['api', 'worker', 'scheduler']
 PRESERVED = ['db', 'cache', 'page', 'proxy', 'node']

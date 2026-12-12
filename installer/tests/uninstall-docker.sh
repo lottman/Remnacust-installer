@@ -80,15 +80,15 @@ export REMNACUST_ROOT="$fixture/node-root"
 node_project="$token-node"
 mkdir -p "$REMNACUST_ROOT/registry" "$REMNACUST_ROOT/node/www"
 printf 'owner website\n' > "$REMNACUST_ROOT/node/www/index.html"
-if ! docker image inspect nginx:1.28-alpine >/dev/null 2>&1; then
-    docker image inspect mirror.gcr.io/library/nginx:1.28-alpine >/dev/null 2>&1 || docker pull mirror.gcr.io/library/nginx:1.28-alpine >/dev/null
-    docker tag mirror.gcr.io/library/nginx:1.28-alpine nginx:1.28-alpine
+if ! docker image inspect nginx:1.31.11-alpine >/dev/null 2>&1; then
+    docker image inspect mirror.gcr.io/library/nginx:1.31.11-alpine >/dev/null 2>&1 || docker pull mirror.gcr.io/library/nginx:1.31.11-alpine >/dev/null
+    docker tag mirror.gcr.io/library/nginx:1.31.11-alpine nginx:1.31.11-alpine
 fi
 node_app=$(docker run -d --network none --label "com.docker.compose.project=$node_project" --label com.docker.compose.service=remnanode --label io.remnacust.installer-managed=node alpine:3.22 sh -c 'trap "exit 0" TERM; while true; do sleep 1; done')
 containers+=("$node_app")
-node_proxy=$(docker run -d --network none --label "com.docker.compose.project=$node_project" --label com.docker.compose.service=node-nginx --label io.remnacust.installer-managed=node nginx:1.28-alpine)
+node_proxy=$(docker run -d --network none --label "com.docker.compose.project=$node_project" --label com.docker.compose.service=node-nginx --label io.remnacust.installer-managed=node nginx:1.31.11-alpine)
 containers+=("$node_proxy")
-node_other=$(docker run -d --network none --label "com.docker.compose.project=$node_project" --label com.docker.compose.service=other-nginx nginx:1.28-alpine)
+node_other=$(docker run -d --network none --label "com.docker.compose.project=$node_project" --label com.docker.compose.service=other-nginx nginx:1.31.11-alpine)
 containers+=("$node_other")
 docker inspect "$node_other" > "$fixture/node-other.before.json"
 python3 - "$REMNACUST_ROOT" "$node_project" <<'PY'

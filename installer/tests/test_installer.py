@@ -285,7 +285,7 @@ class RuntimeTests(unittest.TestCase):
 
     def test_fresh_is_scoped_and_panel_is_loopback(self):
         config, state = runtime.fresh('panel', '/opt/test', 'test-panel', 'app', 'panel.example.com')
-        self.assertEqual(config['services']['remnawave-db']['image'], 'postgres:18.7')
+        self.assertEqual(config['services']['remnawave-db']['image'], 'postgres:19.0')
         self.assertEqual(config['services']['remnawave']['ports'], ['127.0.0.1:3000:3000'])
         for service in ['remnawave-db', 'remnawave-redis']:
             self.assertNotIn('ports', config['services'][service])
@@ -295,7 +295,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn('/opt/test/run:/var/lib/remnacust/run', config['services']['remnanode']['volumes'])
 
     def test_panel_upgrade_preserves_existing_database_image_and_volume(self):
-        for image in ['postgres:14.24', 'postgres:17.6', 'postgres:17.12', 'postgres:18.4', 'postgres:18.6', 'postgres:18.7']:
+        for image in ['postgres:14.24', 'postgres:17.6', 'postgres:17.12', 'postgres:18.4', 'postgres:18.6', 'postgres:18.7', 'postgres:19.0']:
             with self.subTest(image=image):
                 original = {'services': {'panel': {'image': 'old-panel'}, 'db': {
                     'image': image, 'volumes': ['database:/var/lib/postgresql']}}}
@@ -307,9 +307,9 @@ class RuntimeTests(unittest.TestCase):
 
     def test_fresh_dependency_patches_do_not_replace_existing_services_on_upgrade(self):
         fresh, _ = runtime.fresh('panel', '/opt/test', 'test-panel', 'panel:old', 'panel.example.com')
-        expected = {'remnawave-db': 'postgres:18.7', 'remnawave-redis': 'valkey/valkey:9.1.4-alpine@sha256:56729e68bdda139cbd3f6a2538683dc3523325fc5711ea1a379938f1b37893f0', 'caddy': 'caddy:2.11.9-alpine'}
+        expected = {'remnawave-db': 'postgres:19.0', 'remnawave-redis': 'valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a', 'caddy': 'caddy:2.11.9-alpine'}
         self.assertEqual({name: fresh['services'][name]['image'] for name in expected}, expected)
-        for database in ['postgres:17.6', 'postgres:18.4', 'postgres:18.6', 'postgres:18.7']:
+        for database in ['postgres:17.6', 'postgres:18.4', 'postgres:18.6', 'postgres:18.7', 'postgres:19.0']:
             with self.subTest(database=database):
                 original = copy.deepcopy(fresh)
                 original['services']['remnawave-db']['image'] = database

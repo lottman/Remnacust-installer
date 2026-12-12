@@ -1083,10 +1083,10 @@ def fresh(component, directory, project, image, hostname='', number='3000', prox
                    healthcheck={'test': ['CMD-SHELL', 'curl -fsS http://localhost:3001/health'], 'interval': '10s', 'timeout': '5s', 'retries': 6, 'start_period': '30s'})
         if panel_net_admin:
             app['cap_add'] = ['NET_ADMIN']
-        database = dict(common, image='postgres:18.7', env_file=[str(directory / '.env')],
+        database = dict(common, image='postgres:19.0', env_file=[str(directory / '.env')],
                         shm_size='512mb', environment={'TZ': 'UTC'}, volumes=['database:/var/lib/postgresql'],
                         healthcheck={'test': ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}'], 'interval': '3s', 'timeout': '5s', 'retries': 20})
-        redis = dict(common, image='valkey/valkey:9.1.4-alpine@sha256:56729e68bdda139cbd3f6a2538683dc3523325fc5711ea1a379938f1b37893f0', volumes=['valkey-socket:/var/run/valkey'],
+        redis = dict(common, image='valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a', volumes=['valkey-socket:/var/run/valkey'],
                      command=['valkey-server', '--save', '', '--appendonly', 'no', '--maxmemory-policy', 'noeviction', '--unixsocket', '/var/run/valkey/valkey.sock', '--unixsocketperm', '777', '--port', '0'],
                      healthcheck={'test': ['CMD', 'valkey-cli', '-s', '/var/run/valkey/valkey.sock', 'ping'], 'interval': '3s', 'timeout': '5s', 'retries': 20})
         services = {'remnawave': app, 'remnawave-db': database, 'remnawave-redis': redis}
@@ -1121,7 +1121,7 @@ def fresh(component, directory, project, image, hostname='', number='3000', prox
         if node_domain:
             domain(node_domain)
             app['volumes'].append(str(directory / 'certs') + ':/var/lib/remnacust/tls:ro')
-            services['node-nginx'] = dict(common, image='nginx:1.28-alpine', network_mode='host',
+            services['node-nginx'] = dict(common, image='nginx:1.31.11-alpine', network_mode='host',
                     volumes=[str(directory / 'nginx.conf') + ':/etc/nginx/conf.d/default.conf:ro',
                              str(directory / 'certs') + ':/var/lib/remnacust/tls:ro',
                              str(directory / 'run') + ':/var/lib/remnacust/run',

@@ -4,6 +4,8 @@
 
 ## Tested versions
 
+New installations use PostgreSQL 19.0 and Valkey 9.2.2. Normal upgrades retain the existing database and cache images and volumes. Before migrating to PostgreSQL 19 separately, verify backup and restore on a test server.
+
 Panel **1.1.7.126** was tested on PostgreSQL **14.25, 15.20, 16.16, 17.12 and 18.7**. All 15 targeted checks passed on each version, covering upgrades, saved settings, concurrent changes and rollback on failure. Disposable test environments do not establish the state of your production database. [Completed CI run](https://github.com/lottman/Remnacust-panel/actions/runs/43658336477).
 
 Choose a supported major version with current patches for a new installation. PostgreSQL 14 support ended on **November 12, 2026**; PostgreSQL 13 and older versions are outside the tested range. [PostgreSQL support policy](https://www.postgresql.org/support/versioning/).

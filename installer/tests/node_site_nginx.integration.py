@@ -19,7 +19,7 @@ import uuid
 SOURCE = Path(__file__).resolve().parents[1]
 HOSTNAME = 'node.example.com'
 PROXY = b'PROXY TCP4 192.0.2.10 192.0.2.20 40123 443\r\n'
-IMAGE = os.environ.get('IMAGE', 'nginx:1.28-alpine')
+IMAGE = os.environ.get('IMAGE', 'nginx:1.31.11-alpine')
 
 
 class Page(HTMLParser):

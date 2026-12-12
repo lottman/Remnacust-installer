@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix='rc-connection-') as folder:
       res.setHeader('Content-Type','application/json');res.end(JSON.stringify({response:req.url.endsWith('metadata')?{version:'1.1.7.71'}:{configs:[]}}));
     }).listen(Number(process.env.APP_PORT)||3010,'0.0.0.0');"""
     (root / 'server.js').write_text(server)
-    (root / 'Dockerfile').write_text('FROM node:24.22.1-trixie-slim\nCOPY server.js /server.js\nCMD ["node","/server.js"]\n')
+    (root / 'Dockerfile').write_text('FROM node:26.15.0-trixie-slim\nCOPY server.js /server.js\nCMD ["node","/server.js"]\n')
     panel = root / 'panel'; panel.mkdir()
     source = panel / 'docker-compose.yml'
     runtime.write(source, {'services': {'api': {'image': image, 'environment': {'APP_PORT': '3000'}}}})

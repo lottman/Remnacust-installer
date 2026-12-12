@@ -16,7 +16,7 @@ source "$installer/installer.sh"
 ROOT="$fixture/root"; WORK="$fixture/work"; LOG="$fixture/log"; HELPER="$installer/runtime.py"; SOURCE=$source_tree
 mkdir -p "$WORK" "$ROOT/registry"
 COMPONENT=panel; ACTION=install-panel; DIRECTORY="$fixture/deploy"; DOMAIN=panel.example.com; NODE_DOMAIN=''; PROJECT=$fixture_project
-IMAGE=nginx:1.28-alpine; PROXY=caddy; TLS_METHOD=existing; PORT=43874
+IMAGE=nginx:1.31.11-alpine; PROXY=caddy; TLS_METHOD=existing; PORT=43874
 CERT_FILE="$fixture/cert"; KEY_FILE="$fixture/key"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$KEY_FILE" -out "$CERT_FILE" -days 3 -subj /CN=panel.example.com -addext subjectAltName=DNS:panel.example.com >/dev/null 2>&1
 certificate_preflight

@@ -5,7 +5,7 @@ import runpy
 import sys
 import tempfile
 
-os.environ.setdefault('IMAGE', 'nginx:1.28-alpine')
+os.environ.setdefault('IMAGE', 'nginx:1.31.11-alpine')
 source = Path(__file__).resolve().parents[2]
 module = runpy.run_path(str(source / 'installer/tests/node_site_nginx.integration.py'), run_name='node_https_fixture')
 if os.geteuid() != 0:

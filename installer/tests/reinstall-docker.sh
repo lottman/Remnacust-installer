@@ -88,7 +88,7 @@ prepare_host() { :; }
 release_source() {
     installed_helper
     SOURCE="$REINSTALL_FIXTURE/source"; TAG=v1.2.3
-    COMPONENT_VERSION=1.1.2; IMAGE=node:24.22.1-trixie-slim
+    COMPONENT_VERSION=1.1.2; IMAGE=node:26.15.0-trixie-slim
 }
 prepare_image() { docker image inspect "$IMAGE" >/dev/null 2>&1 || docker pull "$IMAGE" >/dev/null; }
 port_free() { :; }

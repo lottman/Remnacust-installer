@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory(prefix='rc-page-migration-') as folder:
     original_ready = pages.ready
     pages.ready = lambda item: original_ready(item, timeout=8)
     try:
-        dockerfile.write_text('FROM node:24.22.1-trixie-slim\nLABEL org.opencontainers.image.version="3.4.8"\nCMD ' + json.dumps(['node', '-e', 'require("http").createServer((q,r)=>r.end("ok")).listen(3010)']) + '\n')
+        dockerfile.write_text('FROM node:26.15.0-trixie-slim\nLABEL org.opencontainers.image.version="3.4.8"\nCMD ' + json.dumps(['node', '-e', 'require("http").createServer((q,r)=>r.end("ok")).listen(3010)']) + '\n')
         docker('build', '--network=none', '--pull=false', '-t', old, str(root))
         dockerfile.write_text('FROM ' + old + '\nLABEL org.opencontainers.image.version="1.1.7.106"\n')
         docker('build', '--network=none', '--pull=false', '-t', new, str(root))

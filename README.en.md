@@ -59,6 +59,8 @@ These are starting allocations, not client-capacity guarantees. Allow for all co
 
 If Docker is absent, the installer adds its official distribution repository. An existing daemon is preserved. A specific minimum Engine/Compose minor version has not been established; use current packages. Host Node.js and Go are unnecessary for prebuilt images. Development uses Node.js 26.15 LTS and Go 1.27.5 for Core.
 
+New installations use PostgreSQL 19.0 and Valkey 9.2.2. Normal upgrades retain the existing database and cache images and volumes. Before migrating to PostgreSQL 19 separately, verify backup and restore on a test server.
+
 Panel **1.1.7.126** was tested on PostgreSQL **14.25, 15.20, 16.16, 17.12 and 18.7**. Testing an older major version does not extend its support: PostgreSQL 14 support ended on November 12, 2026. The installer retains the existing database major version; changing it requires a separate migration. [Database compatibility and test scope](docs/DATABASE-COMPATIBILITY.en.md).
 
 ## Installation
