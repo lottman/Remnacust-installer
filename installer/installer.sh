@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 umask 077
 export PYTHONDONTWRITEBYTECODE=1
-HELPER_BUNDLE_SHA256='562048d819f6530d67211296ba3588922919e8556a449bbae4e6e87039559694'
+HELPER_BUNDLE_SHA256='08b679834c6e71a648b37a95a9d75e3f3e655e2b69bb08c081cf1e1a4a03cf12'
 ENTRY_SCRIPT_PATH="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/${BASH_SOURCE[0]##*/}"
 HELPER_ROOT='' HELPER_ENTRY='' INSTALLED_HELPER_ROOT=''
 
@@ -20,7 +20,7 @@ PANEL_IPV6_MODE=auto PANEL_IPV6_MODE_SET=false
 NODE_NET_ADMIN=false
 NODE_NET_ADMIN_ADDED=false
 NODE_DOMAIN_CONFIRMED=''
-NODE_SITE_MODE='' NODE_SITE_PORT='' NODE_INBOUND_PORT=''
+NODE_SITE_MODE='' NODE_SITE_PORT='' NODE_INBOUND_PORT='' NODE_SITE_LOOPBACK=false NODE_HTTP_REDIRECT=false
 NODE_MIGRATION_TLS=false
 NODE_CORE_REQUIRED=false
 ALLOW_DISRUPTION=false
@@ -1007,7 +1007,7 @@ find_existing() {
 import json,sys
 p=sys.argv[1];new=json.load(open(p));old=json.load(open(sys.argv[2]))
 if new['project']==old['project'] and new['directory']==old['directory']:
- for key in ['nodeDomain','nodeSiteMode','nodeSitePort','nodeInboundPort','nodeSelfstealPort','panelDomain','proxy','apiPort','extraServices','version','image','ownedServices','tls','subscriptionUrls','subscriptionPage','subscriptionPort','subscriptionTokenUuid','subscriptionMigration','composeEntryPoint']:
+ for key in ['nodeDomain','nodeSiteMode','nodeSitePort','nodeInboundPort','nodeSelfstealPort','nodeHttpRedirect','panelDomain','proxy','apiPort','extraServices','version','image','ownedServices','tls','subscriptionUrls','subscriptionPage','subscriptionPort','subscriptionTokenUuid','subscriptionMigration','composeEntryPoint']:
   if key in old and (key != 'apiPort' or key not in new) and (key != 'composeEntryPoint' or old[key] in new.get('composeFiles',[])):new[key]=old[key]
  json.dump(new,open(p,'w'),indent=2)
 PY
@@ -1485,6 +1485,8 @@ manage_component_action() {
     if [[ $requested_component == node && -z $PANEL_IP ]]; then options+=(--no-firewall); fi
     if [[ $requested_component == node && -n $NODE_SITE_MODE ]]; then
         options+=(--site-mode "$NODE_SITE_MODE" --site-port "${NODE_SITE_PORT:-443}" --inbound-port "${NODE_INBOUND_PORT:-8443}")
+        if $NODE_SITE_LOOPBACK; then options+=(--site-loopback); fi
+        if $NODE_HTTP_REDIRECT; then options+=(--site-http-redirect); fi
     fi
     DOMAIN_PLAN=$(python3 -I "$HELPER_ROOT/management.py" prepare --root "$ROOT" --component "$requested_component" --domain "$requested_domain" "${options[@]}") || return $?
     info "Копия настроек: ${DOMAIN_PLAN%/plan.json}"
@@ -2430,7 +2432,11 @@ fresh_files() {
     local -a capability_options=()
     if [[ $COMPONENT == panel ]] && $PANEL_NET_ADMIN; then capability_options=(--panel-net-admin); fi
     if [[ $COMPONENT == node ]] && ! $NODE_NET_ADMIN; then capability_options=(--node-no-net-admin); fi
-    if [[ $COMPONENT == node ]]; then capability_options+=(--node-site-mode "${NODE_SITE_MODE:-selfsteal}" --node-site-port "${NODE_SITE_PORT:-443}" --node-inbound-port "${NODE_INBOUND_PORT:-8443}"); fi
+    if [[ $COMPONENT == node ]]; then
+        capability_options+=(--node-site-mode "${NODE_SITE_MODE:-selfsteal}" --node-site-port "${NODE_SITE_PORT:-443}" --node-inbound-port "${NODE_INBOUND_PORT:-8443}")
+        if $NODE_SITE_LOOPBACK; then capability_options+=(--node-site-loopback); fi
+        if $NODE_HTTP_REDIRECT; then capability_options+=(--node-http-redirect); fi
+    fi
     [[ $COMPONENT != panel || -z $SUBSCRIPTION_URLS ]] || subscription_options=(--subscription-urls "$SUBSCRIPTION_URLS")
     if [[ $COMPONENT == panel ]] && $SUBSCRIPTION_PAGE; then
         subscription_options+=(--subscription-image "$SUBSCRIPTION_IMAGE" --subscription-port "$SUBSCRIPTION_PORT")
@@ -2526,13 +2532,25 @@ tls_helper() {
 }
 node_site_wizard() {
     [[ -n $NODE_DOMAIN ]] || return 0
-    local choice default_mode=selfsteal default_choice=2
+    local choice stored_mode='' stored_loopback='' stored_redirect='' requested_site_port=$NODE_SITE_PORT default_mode=selfsteal default_choice=2
+    NODE_SITE_LOOPBACK=false NODE_HTTP_REDIRECT=false
     if [[ -n $STATE && -f $STATE ]]; then
-        default_mode=$(python3 -c 'import json,sys;s=json.load(open(sys.argv[1]));print(s.get("nodeSiteMode","selfsteal") if s.get("nodeDomain") else "selfsteal")' "$STATE") || return $?
-        [[ $default_mode != standalone ]] || default_choice=1
+        stored_mode=$(python3 -c 'import json,sys;s=json.load(open(sys.argv[1]));print(s.get("nodeSiteMode","selfsteal") if s.get("nodeDomain") else "")' "$STATE") || return $?
+        stored_loopback=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("nodeSelfstealPort",""))' "$STATE") || return $?
+        stored_redirect=$(get nodeHttpRedirect 2>/dev/null) || stored_redirect=''
         [[ -n $NODE_SITE_PORT ]] || NODE_SITE_PORT=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("nodeSitePort",443))' "$STATE") || return $?
         [[ -n $NODE_INBOUND_PORT ]] || NODE_INBOUND_PORT=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("nodeInboundPort",8443))' "$STATE") || return $?
     fi
+    if [[ -n $requested_site_port ]]; then
+        default_mode=standalone
+    elif [[ -n $stored_mode ]]; then
+        default_mode=$stored_mode
+    elif [[ -z $NODE_SITE_MODE ]] &&
+         ((10#${NODE_SITE_PORT:-443} != 10#${PORT:-2222} && 10#${NODE_SITE_PORT:-443} != 10#${NODE_INBOUND_PORT:-8443})) &&
+         port_free "$((10#${NODE_SITE_PORT:-443}))" >/dev/null 2>&1; then
+        default_mode=standalone
+    fi
+    [[ $default_mode != standalone ]] || default_choice=1
     if [[ -z $NODE_SITE_MODE && -t 0 && ( $ACTION == install-node || $ACTION == migrate-remnawave-node ) ]] && ! $YES; then
         printf '\n  Сайт ноды\n  1  Публичный HTTPS-сайт (все интерфейсы)\n  2  Selfsteal через Xray (локальный HTTPS 127.0.0.1:9443)\n'
         choice=$(ask 'Режим сайта' "$default_choice") || return $?
@@ -2556,6 +2574,19 @@ node_site_wizard() {
         helper validate --port "$NODE_INBOUND_PORT" >/dev/null || return $?
         NODE_SITE_PORT=$((10#$NODE_SITE_PORT)); NODE_INBOUND_PORT=$((10#$NODE_INBOUND_PORT))
         [[ $NODE_SITE_PORT != "$((10#${PORT:-2222}))" && $NODE_INBOUND_PORT != "$((10#${PORT:-2222}))" && $NODE_SITE_PORT != "$NODE_INBOUND_PORT" ]] || die 'Порты API, сайта и входа Xray должны отличаться'
+        if ((10#${PORT:-2222} != 9443 && NODE_SITE_PORT != 9443 && NODE_INBOUND_PORT != 9443)) &&
+           { [[ $stored_loopback == 9443 ]] || port_free 9443 >/dev/null 2>&1; }; then
+            NODE_SITE_LOOPBACK=true
+        fi
+        if ((10#${PORT:-2222} != 80 && NODE_SITE_PORT != 80 && NODE_INBOUND_PORT != 80)) &&
+           { [[ $stored_redirect == True ]] || port_free 80 >/dev/null 2>&1; }; then
+            NODE_HTTP_REDIRECT=true
+        else
+            info 'TCP 80 занят или зарезервирован. Открывайте сайт по HTTPS.'
+        fi
+    else
+        ((10#${NODE_INBOUND_PORT:-8443} != 9443)) || die 'Порт 9443 нужен локальному сайту Selfsteal. Выберите другой порт входа Xray.'
+        info 'Публичный HTTPS в режиме Selfsteal начинает отвечать после настройки входа Xray в панели.'
     fi
 }
 certificate_wizard() {
@@ -2648,8 +2679,12 @@ certificate_preflight() {
         if [[ -n $STATE && -f $STATE ]]; then current_site=$(python3 -c 'import json,sys;s=json.load(open(sys.argv[1]));print(s.get("nodeSitePort",443) if s.get("nodeSiteMode")=="standalone" else "")' "$STATE"); fi
         [[ $current_site == "$NODE_SITE_PORT" ]] || port_free "$NODE_SITE_PORT" || return $?
     fi
-    if [[ $COMPONENT == node && -n $PANEL_IP && $TLS_METHOD == http ]]; then
-        info 'Для HTTP-01 TCP 80 временно открывается во время выпуска и продления сертификата; затем снова закрывается.'
+    if [[ $COMPONENT == node && $TLS_METHOD == http ]]; then
+        if $NODE_HTTP_REDIRECT; then
+            info 'После установки TCP 80 будет обслуживать HTTP-редирект и проверку Let’s Encrypt.'
+        elif [[ -n $PANEL_IP ]]; then
+            info 'Для HTTP-01 TCP 80 временно открывается во время выпуска и продления сертификата; затем снова закрывается.'
+        fi
     fi
     local domain=${NODE_DOMAIN:-$DOMAIN}
     local -a subscription_options=(); local subscriptions
@@ -2663,7 +2698,9 @@ certificate_preflight() {
         tls_helper validate --domain "$domain" --certificate "$CERT_FILE" --key "$KEY_FILE" "${subscription_options[@]}"
     elif [[ $TLS_METHOD == cloudflare || $TLS_METHOD == gcore ]]; then
         tls_helper credentials --method "$TLS_METHOD" --source "$DNS_CREDENTIALS" --target "$WORK/dns-validated.ini"
-    elif [[ $TLS_METHOD == http ]]; then port_free 80; fi
+    elif [[ $TLS_METHOD == http ]]; then
+        if [[ $COMPONENT != node || ! -f $STATE || $(get nodeHttpRedirect 2>/dev/null) != True ]]; then port_free 80; fi
+    fi
 }
 dns_addresses() {
     # Query public DNS rather than /etc/hosts; bound even hostname resolution time.
@@ -2706,9 +2743,23 @@ server_addresses() {
         addresses=$(python3 - <<'PY'
 import ipaddress,json,subprocess
 try:
-    rows=json.loads(subprocess.run(['ip','-j','address','show','scope','global'],capture_output=True,text=True,check=True,timeout=5).stdout)
-    print('\n'.join(a['local'] for row in rows for a in row.get('addr_info',[]) if ipaddress.ip_address(a['local']).is_global))
-except (OSError,ValueError,KeyError,subprocess.SubprocessError):pass
+    rows = json.loads(subprocess.run(
+        ['ip', '-j', 'address', 'show', 'scope', 'global'],
+        capture_output=True, text=True, check=True, timeout=5,
+    ).stdout)
+except (OSError, ValueError, subprocess.SubprocessError):
+    rows = []
+for row in rows:
+    for info in row.get('addr_info', []):
+        local = info.get('local')
+        if not isinstance(local, str):
+            continue
+        try:
+            address = ipaddress.ip_address(local)
+        except ValueError:
+            continue
+        if address.is_global:
+            print(address)
 PY
         )
         for family in 4 6; do
@@ -2868,7 +2919,10 @@ configure_certificate() {
     tls_helper record --state "$STATE" --method "$TLS_METHOD" --certificate "$CERT_FILE" --key "$KEY_FILE"
     helper_file_copy "$STATE" "$ROOT/registry/$COMPONENT.json"
     if [[ $COMPONENT == node ]]; then
-        helper node-proxy --directory "$DEPLOY" --domain "$domain" --node-site-mode "${NODE_SITE_MODE:-selfsteal}" --node-site-port "${NODE_SITE_PORT:-443}"
+        local -a site_options=()
+        if $NODE_SITE_LOOPBACK; then site_options+=(--node-site-loopback); fi
+        if $NODE_HTTP_REDIRECT; then site_options+=(--node-http-redirect); fi
+        helper node-proxy --directory "$DEPLOY" --domain "$domain" --node-site-mode "${NODE_SITE_MODE:-selfsteal}" --node-site-port "${NODE_SITE_PORT:-443}" "${site_options[@]}"
         step 'Проверка Nginx' compose run --rm --no-deps --entrypoint nginx node-nginx -t
     else step 'Проверка Caddy' compose run --rm --no-deps --entrypoint caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile; fi
     schedule_certificate_renewal
@@ -2882,8 +2936,13 @@ schedule_certificate_renewal() {
     if [[ $TLS_METHOD != existing ]]; then
         hook="$ACME_ROOT/deploy-hook.sh"; renew_cli="$ACME_ROOT/renew.sh"
         printf '#!/usr/bin/env bash\nset -eu\nexport REMNACUST_ROOT=%q\nexec /usr/local/bin/remnacust renew-%s-certificate --yes\n' "$ROOT" "$COMPONENT" > "$hook"
-        local -a renewal_hooks=()
-        if [[ $COMPONENT == node && $TLS_METHOD == http && -n $PANEL_IP ]]; then
+        local -a renewal_hooks=() renewal_auth=()
+        if [[ $COMPONENT == node && $TLS_METHOD == http && -f $STATE && $(get nodeHttpRedirect 2>/dev/null) == True ]]; then
+            renewal_auth=(--cert-name "$domain" --webroot --webroot-path "$DEPLOY/acme-webroot")
+        elif [[ $COMPONENT == node && $TLS_METHOD == http ]]; then
+            renewal_auth=(--cert-name "$domain" --standalone)
+        fi
+        if [[ $COMPONENT == node && $TLS_METHOD == http && -n $PANEL_IP && " ${renewal_auth[*]} " != *' --webroot '* ]]; then
             printf '#!/usr/bin/env bash\nset -eu\nexec /usr/bin/python3 -I /etc/remnacust-node-firewall/guard.py acme-open\n' > "$ACME_ROOT/acme-open.sh"
             printf '#!/usr/bin/env bash\nset -eu\nexec /usr/bin/python3 -I /etc/remnacust-node-firewall/guard.py acme-close\n' > "$ACME_ROOT/acme-close.sh"
             chmod 0700 "$ACME_ROOT/acme-open.sh" "$ACME_ROOT/acme-close.sh"
@@ -2894,7 +2953,7 @@ schedule_certificate_renewal() {
             install -m 0700 "${HELPER%/*}/ufw_guard.py" "$ACME_ROOT/ufw_guard.py"
             renewal_command=(/usr/bin/python3 -I "$ACME_ROOT/ufw_guard.py" --root "$ROOT" -- "$CERTBOT")
         fi
-        { printf '#!/usr/bin/env bash\nset -eu\nexec '; printf '%q ' "${renewal_command[@]}"; printf 'renew --quiet --config-dir %q --work-dir %q --logs-dir %q --deploy-hook %q' "$ACME_ROOT/config" "$ACME_ROOT/work" "$ACME_ROOT/logs" "$hook"; if ((${#renewal_hooks[@]})); then printf ' %q' "${renewal_hooks[@]}"; fi; printf '\n'; } > "$renew_cli"
+        { printf '#!/usr/bin/env bash\nset -eu\nexec '; printf '%q ' "${renewal_command[@]}"; printf 'renew --quiet --config-dir %q --work-dir %q --logs-dir %q --deploy-hook %q' "$ACME_ROOT/config" "$ACME_ROOT/work" "$ACME_ROOT/logs" "$hook"; if ((${#renewal_auth[@]})); then printf ' %q' "${renewal_auth[@]}"; fi; if ((${#renewal_hooks[@]})); then printf ' %q' "${renewal_hooks[@]}"; fi; printf '\n'; } > "$renew_cli"
         chmod 0700 "$hook" "$renew_cli"
         service="remnacust-acme-$PROJECT"
         tls_helper timer --service "$service" --script "$renew_cli"
@@ -2972,6 +3031,7 @@ node_acl_without_panel() {
 }
 node_acl() {
     local https_port=0
+    local -a site_options=()
     if [[ $PANEL_IP == managed ]]; then PANEL_IP=$(python3 -c 'import json;print(json.load(open("/etc/remnacust-node-firewall/state.json"))["panel"])') || return $?; fi
     if [[ -z $PANEL_IP ]]; then
         node_acl_without_panel || return $?
@@ -2981,16 +3041,17 @@ node_acl() {
     if [[ -n $STATE && -f $STATE ]]; then
         https_port=$(python3 -c 'import json,sys;s=json.load(open(sys.argv[1]));print(s.get("nodeSitePort",443) if s.get("nodeSiteMode")=="standalone" else 0)' "$STATE") || return $?
     fi
+    if [[ $https_port != 0 && $(get nodeHttpRedirect 2>/dev/null) == True ]]; then site_options+=(--http-redirect); fi
     local api_port inbound_port
     api_port=$(get apiPort) || return $?
     inbound_port=$(python3 -c 'import json,sys;s=json.load(open(sys.argv[1]));print(s.get("nodeInboundPort",8443) if s.get("nodeSiteMode")=="standalone" else "")' "$STATE") || return $?
     local -a control_options=(--api-port "$api_port")
     [[ -z $inbound_port ]] || control_options+=(--inbound-port "$inbound_port")
     if [[ $https_port != 0 || ( -n $NODE_SITE_MODE && ( -f /etc/ufw/applications.d/remnacust-node-site || -f /etc/remnacust-node-firewall/state.json ) ) ]]; then
-        python3 -I "$HELPER_ROOT/node_firewall.py" site --https-port "$https_port" || return $?
+        python3 -I "$HELPER_ROOT/node_firewall.py" site --https-port "$https_port" "${site_options[@]}" || return $?
     fi
     command -v nft >/dev/null || package_step 'Сетевая защита ноды' install --no-install-recommends nftables || return $?
-    python3 -I "$HELPER_ROOT/node_firewall.py" apply --panel "$PANEL_IP" --https-port "$https_port" --owner-root "$ROOT" "${control_options[@]}" || return $?
+    python3 -I "$HELPER_ROOT/node_firewall.py" apply --panel "$PANEL_IP" --https-port "$https_port" --owner-root "$ROOT" "${control_options[@]}" "${site_options[@]}" || return $?
     info "Ping разрешён с $PANEL_IP. Ограничений по портам в этом правиле нет."
     info 'Отмена ограничения: python3 /etc/remnacust-node-firewall/guard.py remove'
 }
@@ -3608,12 +3669,14 @@ PY
         local addresses address
         if addresses=$(server_addresses 2>/dev/null); then
             while IFS= read -r address; do
-                completion_row 'Адрес в панели:' "$address"
+                completion_row 'Адрес API ноды:' "$address"
             done <<< "$addresses"
-        else completion_row 'Адрес в панели:' 'Публичный IP этого сервера (не IP панели)'; fi
-        completion_row 'API ноды:' "Адрес этого сервера · TCP ${port:-2222}"
-        completion_row 'Порт в панели:' "${port:-2222}"
-        completion_row 'Подключение:' 'Ноды → создать/редактировать → адрес, порт ноды и профиль'
+        else completion_row 'Адрес API ноды:' 'Публичный IP этого сервера'; fi
+        completion_row 'Порт API ноды:' "TCP ${port:-2222}"
+        completion_row 'Нода в панели:' 'Ноды → создать/редактировать → адрес API, порт API и профиль'
+        completion_row 'Прямой хост:' 'адрес ноды и порт входа Xray'
+        completion_row 'Хост в каскаде:' 'публичный адрес и порт первого прокси'
+        completion_row 'PROXY protocol:' 'acceptProxyProtocol=true только когда предыдущий прокси отправляет PROXY'
         completion_row 'SSH:' 'Отдельный порт доступа к серверу; установщик его не меняет'
         [[ -z $node_domain ]] || completion_row 'TLS/XHTTP домен:' "$node_domain"
         local site_mode site_port inbound_port
@@ -3621,8 +3684,17 @@ PY
         if [[ $site_mode == standalone ]]; then
             site_port=$(get nodeSitePort); inbound_port=$(get nodeInboundPort)
             completion_row 'Публичный HTTPS-сайт:' "https://$node_domain:$site_port/"
-            completion_row 'Вход Xray в панели:' "TCP $inbound_port — задайте этот порт в профиле"
-            completion_row 'REALITY target:' "127.0.0.1:$site_port · xver: 0"
+            completion_row 'Вход Xray в профиле:' "TCP $inbound_port"
+            if [[ $(get nodeHttpRedirect 2>/dev/null) == True ]]; then
+                completion_row 'HTTP-редирект:' "домен и IP на TCP 80 → https://$node_domain:$site_port/"
+            fi
+            local loopback_port
+            if loopback_port=$(get nodeSelfstealPort 2>/dev/null) && [[ -n $loopback_port ]]; then
+                completion_row 'Локальный HTTPS Selfsteal:' "127.0.0.1:$loopback_port"
+                completion_row 'REALITY target:' "127.0.0.1:$loopback_port · xver: 0"
+            else
+                completion_row 'REALITY target:' "127.0.0.1:$site_port · xver: 0"
+            fi
         elif site_port=$(get nodeSelfstealPort 2>/dev/null) && [[ -n $site_port ]]; then
             completion_row 'Локальный HTTPS Selfsteal:' "127.0.0.1:$site_port"
             completion_row 'REALITY target:' "127.0.0.1:$site_port · xver: 0"

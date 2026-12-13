@@ -129,6 +129,24 @@ urllib.request.build_opener=lambda *a:Opener()
                    "curl() { if [[ $1 == -4 ]]; then printf 1.1.1.1; else printf '2606:4700:4700::1111'; fi; }; "
                    "a=$(server_addresses); [[ $a == *93.184.216.34* && $a == *1.1.1.1* && $a == *2606:4700:4700::1111* ]]")
 
+    def test_dns_accepts_local_secondary_ipv4_even_when_an_interface_entry_is_incomplete(self):
+        ip = self.root / 'ip'
+        ip.write_text(
+            "#!/bin/sh\n"
+            "printf '%s\\n' '[{"
+            "\"ifname\":\"eth0\",\"addr_info\":[{\"local\":\"104.194.148.144\"},"
+            "{\"local\":\"104.194.149.68\"}]},"
+            "{\"ifname\":\"docker0\",\"addr_info\":[{\"local\":\"172.17.0.1\"},{\"family\":\"inet6\"}]}]'\n"
+        )
+        ip.chmod(0o700)
+        result = self.shell('export PATH="$WORK:$PATH"; '
+                            "curl() { if [[ $1 == -4 ]]; then printf 104.194.148.144; else return 1; fi; }; "
+                            "dns_addresses() { printf '104.194.149.68\\n'; }; "
+                            "check_dns node.example.com; server_addresses")
+        self.assertIn('✓ A/AAAA node.example.com указывают на сервер', result.stdout)
+        self.assertIn('104.194.149.68', result.stdout.splitlines())
+        self.assertNotIn('172.17.0.1', result.stdout.splitlines())
+
     def test_external_proxy_and_dns_challenges_keep_their_different_frontend(self):
         self.shell("check_dns() { return 99; }; COMPONENT=panel; PROXY=existing; TLS_METHOD=auto; dns_preflight; "
                    "PROXY=caddy; TLS_METHOD=cloudflare; dns_preflight; TLS_METHOD=gcore; dns_preflight; "

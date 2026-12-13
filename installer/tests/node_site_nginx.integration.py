@@ -58,9 +58,11 @@ class Fixture:
         self.backups = root / 'backups'
         self.run = root / 'run'
         self.certs = root / 'certs'
+        self.acme = root / 'acme'
         self.helper = root / 'helpers'
         for path in [self.run, self.certs, self.helper]:
             path.mkdir(mode=0o700)
+        self.acme.mkdir(mode=0o755)
         self.catalog = (SOURCE / 'node-sites.json').read_bytes()
         (self.helper / 'node_site_catalog.py').write_bytes((SOURCE / 'node_site_catalog.py').read_bytes())
         self.site = load_module('isolated_node_site', SOURCE / 'node_site.py', self.helper / 'node_site.py')
@@ -96,7 +98,7 @@ class Fixture:
             if args[0] == 'docker':
                 self.docker_seconds += time.monotonic() - started
 
-    def start(self, *, image_config=False):
+    def start(self, *, image_config=False, startup=None):
         self.sequence += 1
         name = 'remnacust-site-' + self.token + '-' + str(self.sequence)
         self.pending.add(name)
@@ -105,16 +107,18 @@ class Fixture:
             (self.deploy / 'www', '/usr/share/nginx/html', True),
             (self.certs, '/var/lib/remnacust/tls', True),
             (self.run, '/var/lib/remnacust/run', False),
+            (self.acme, '/var/lib/remnacust/acme-webroot', True),
         ]
         if not image_config:
             mounts.insert(0, (self.root / 'nginx.conf', '/etc/nginx/nginx.conf', True))
         args = ['docker', 'run', '-d', '--pull', 'never', '--network', 'none',
                 '--name', name, '--label', 'remnacust.node-site-test=' + self.token,
-                '--entrypoint', 'nginx']
+                '--entrypoint', 'nginx' if startup is None else startup[0]]
         for source, target, readonly in mounts:
             args += ['--mount', 'type=bind,src=' + str(source) + ',dst=' + target +
                      (',readonly' if readonly else '')]
-        identifier = self.command(*args, IMAGE, '-g', 'daemon off;')
+        command = ['-g', 'daemon off;'] if startup is None else startup[1:]
+        identifier = self.command(*args, IMAGE, *command)
         if not re.fullmatch(r'[a-f0-9]{64}', identifier):
             raise AssertionError('Docker did not return the owned container ID')
         self.containers.add(identifier)

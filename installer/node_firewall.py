@@ -117,7 +117,12 @@ def write(path, value, mode=0o600):
             os.unlink(temporary)
 
 
-def site_access(https_port, profile=Path('/etc/ufw/applications.d/remnacust-node-site')):
+def site_profile_body(https_port, http_redirect=False):
+    ports = f'80,{https_port}' if http_redirect else str(https_port)
+    return SITE_PREFIX + ports + '/tcp\n'
+
+
+def site_access(https_port, profile=Path('/etc/ufw/applications.d/remnacust-node-site'), *, http_redirect=False):
     if type(https_port) is not int or not 0 <= https_port <= 65535:
         raise ValueError('Invalid HTTPS port')
     ufw = shutil.which('ufw')
@@ -129,13 +134,12 @@ def site_access(https_port, profile=Path('/etc/ufw/applications.d/remnacust-node
         metadata = profile.stat()
         if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.geteuid() or metadata.st_mode & 0o022:
             raise ValueError('Unsafe UFW application profile')
-    prefix = '[Remnacust Node HTTPS]\ntitle=Node HTTPS website\ndescription=Managed node website\nports='
     before = profile.read_text() if profile.exists() and profile.stat().st_size <= 512 else None
-    if profile.exists() and (before is None or not re.fullmatch(re.escape(prefix) + r'[0-9]{1,5}/tcp\n', before)):
+    if profile.exists() and (before is None or not re.fullmatch(re.escape(SITE_PREFIX) + r'(?:80,)?[0-9]{1,5}/tcp\n', before)):
         raise ValueError('UFW profile has unmanaged changes')
     try:
         if https_port:
-            write(profile, prefix + str(https_port) + '/tcp\n')
+            write(profile, site_profile_body(https_port, http_redirect))
             run(ufw, 'app', 'update', 'Remnacust Node HTTPS')
             run(ufw, 'allow', 'Remnacust Node HTTPS')
         elif before is not None:
@@ -379,7 +383,8 @@ def cleanup_profiles(state, https_port):
     site = cleanup_read(SITE_PROFILE, 512)
     expected = cleanup_port(state.get('httpsPort', 0)) if state is not None else https_port
     if site is not None:
-        if expected and site == SITE_PREFIX + str(expected) + '/tcp\n':
+        redirect_options = (False, True) if state is None else (bool(state.get('httpRedirect')),)
+        if expected and any(site == site_profile_body(expected, enabled) for enabled in redirect_options):
             removals.append((SITE_PROFILE, ('allow', 'Remnacust Node HTTPS')))
         else:
             reports.append('HTTPS profile preserved: expected managed port/content did not match')
@@ -534,7 +539,7 @@ def uninstall(owner_root, api_port=None, https_port=0):
         print('; '.join([report, 'Owned guard removed; other firewall rules were not changed', *reports]))
 
 
-def apply(panel, https_port=0, control_ports=None, owner_root=None):
+def apply(panel, https_port=0, control_ports=None, owner_root=None, *, http_redirect=None):
     panel = network(panel)
     if type(https_port) is not int or not 0 <= https_port <= 65535:
         raise ValueError('Invalid HTTPS port')
@@ -544,6 +549,8 @@ def apply(panel, https_port=0, control_ports=None, owner_root=None):
     ROOT.mkdir(mode=0o700, exist_ok=True)
     previous_state = json.loads((ROOT / 'state.json').read_text()) if (ROOT / 'state.json').exists() else {}
     control_ports = previous_state.get('controlPorts', []) if control_ports is None else control_ports
+    if http_redirect is None:
+        http_redirect = bool(previous_state.get('httpRedirect'))
     previous_owner = previous_state.get('ownerRoot', '')
     owner_root = previous_state.get('ownerRoot', '') if owner_root is None else str(Path(owner_root).resolve())
     rules = render(panel)
@@ -559,6 +566,8 @@ def apply(panel, https_port=0, control_ports=None, owner_root=None):
             restore_control = control_access(panel, control_ports)
         write(ROOT / 'guard.py', Path(__file__).read_text())
         state = {'panel': panel, 'httpsPort': https_port, 'controlPorts': control_ports, 'ownerRoot': owner_root}
+        if https_port and http_redirect:
+            state['httpRedirect'] = True
         if previous_owner == owner_root and previous_state.get('publicTcpPorts'):
             state['publicTcpPorts'] = previous_state['publicTcpPorts']
         write(ROOT / 'state.json', json.dumps(state))
@@ -587,6 +596,7 @@ def main():
     parser.add_argument('action', choices=['apply', 'restore', 'remove', 'uninstall', 'owned-panel', 'detach-renewal', 'render', 'acme-open', 'acme-close', 'site', 'remove-control'])
     parser.add_argument('--panel')
     parser.add_argument('--https-port', type=int, default=0)
+    parser.add_argument('--http-redirect', action='store_true', default=None)
     parser.add_argument('--api-port', type=int); parser.add_argument('--inbound-port', type=int)
     parser.add_argument('--owner-root')
     parser.add_argument('--project')
@@ -629,7 +639,7 @@ def main():
         fcntl.flock(file, fcntl.LOCK_EX)
         if args.action == 'apply':
             ports = [value for value in (args.api_port, args.inbound_port) if value is not None] or None
-            apply(args.panel, args.https_port, ports, args.owner_root)
+            apply(args.panel, args.https_port, ports, args.owner_root, http_redirect=args.http_redirect)
         elif args.action == 'remove-control':
             state = json.loads((ROOT / 'state.json').read_text())
             if not args.owner_root or state.get('ownerRoot') != str(Path(args.owner_root).resolve()) or args.api_port not in state.get('controlPorts', []):
@@ -641,13 +651,13 @@ def main():
             state['controlPorts'] = []
             write(ROOT / 'state.json', json.dumps(state))
         elif args.action == 'site':
-            site_access(args.https_port)
+            site_access(args.https_port, http_redirect=bool(args.http_redirect))
             if (ROOT / 'state.json').exists():
                 state = json.loads((ROOT / 'state.json').read_text())
                 try:
-                    apply(state['panel'], args.https_port)
+                    apply(state['panel'], args.https_port, http_redirect=bool(args.http_redirect))
                 except BaseException:
-                    site_access(state.get('httpsPort', 0))
+                    site_access(state.get('httpsPort', 0), http_redirect=bool(state.get('httpRedirect')))
                     raise
         elif args.action == 'restore':
             state = json.loads((ROOT / 'state.json').read_text())

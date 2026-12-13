@@ -103,7 +103,7 @@ Uninstall preserves data, volumes, settings and backups. Websites are removed by
 
 ## Node website
 
-New installations default to local selfsteal on `127.0.0.1:9443` behind Xray. Select standalone HTTPS explicitly for a public website. Standalone mode asks separately for the website port and the Xray inbound port to configure in the panel; the node API uses its own port. Only the selected website TCP port is opened to visitors. Existing panel profiles are preserved and must be configured with the selected inbound port.
+A new node with a domain defaults to public HTTPS on port `443` if it is free and distinct from the Xray inbound and node API ports. The installer also serves HTTPS on `127.0.0.1:9443` when available so existing REALITY targets can keep working. Existing panel profiles are preserved.
 
 With UFW installed, managed node API and selected TCP inbound rules allow only the main server's IP/CIDR. Removing the node removes its managed Nginx container and its own firewall exceptions, while preserving other proxies, website files and certificates.
 

@@ -14,7 +14,8 @@ class NodeMigrationWizardTests(unittest.TestCase):
         mode = '' if state and state.get('nodeDomain') else 'selfsteal'
         return ('source "$1"; WORK="$2"; STATE="$2/node.json"; ACTION=migrate-remnawave-node; '
                 f'COMPONENT=node; NODE_SITE_MODE="{mode}"; HELPER="$(dirname "$1")/runtime.py"; '
-                'certificate_preflight() { printf CERTIFICATE-CHECKED; }; dns_preflight() { printf DNS-CHECKED; }; ')
+                'certificate_preflight() { printf CERTIFICATE-CHECKED; }; dns_preflight() { printf DNS-CHECKED; }; '
+                'port_free() { return 0; }; ')
 
     def test_migration_asks_for_xhttp_and_certificate_with_existing_api_port(self):
         command = self.command() + ('TLS_METHOD=existing; CERT_FILE=/fixture/cert.pem; KEY_FILE=/fixture/key.pem; '
@@ -101,20 +102,60 @@ class NodeMigrationWizardTests(unittest.TestCase):
                 ('Настроить TLS/XHTTP на ноде? y/n [n]: ', 'y\n'),
                 ('Домен ноды: ', 'edge.example.com\n'),
                 ('Использовать домен edge.example.com? y/n [y]: ', '\n'),
-                ('Режим сайта [2]: ', '1\n'),
+                ('Режим сайта [1]: ', '1\n'),
                 ('Порт HTTPS-сайта [443]: ', '4433\n'),
                 ('Порт входа Xray в профиле панели [8443]: ', '8444\n')])
             self.assertEqual(code, 0, output)
             self.assertIn('PORTS=7289|standalone|4433|8444', output)
 
-    def test_interactive_install_defaults_to_loopback_selfsteal(self):
+    def test_new_domain_defaults_to_public_https_with_loopback_fallback(self):
         for action in ('install-node', 'migrate-remnawave-node'):
-            command = self.command() + (f'ACTION={action}; NODE_SITE_MODE=""; NODE_DOMAIN=edge.example.com; '
-                                        'node_site_wizard; printf "MODE=%s" "$NODE_SITE_MODE"')
-            code, output = self.terminal(command, [('Режим сайта [2]: ', '\n')])
-            self.assertEqual(code, 0, output)
-            self.assertIn('MODE=selfsteal', output)
-            self.assertNotIn('Порт HTTPS-сайта [', output)
+            for interactive in (True, False):
+                with self.subTest(action=action, interactive=interactive):
+                    command = self.command() + (f'ACTION={action}; NODE_SITE_MODE=""; NODE_DOMAIN=edge.example.com; '
+                                                'node_site_wizard; '
+                                                'printf "MODE=%s|%s|%s|%s" "$NODE_SITE_MODE" "$NODE_SITE_PORT" "$NODE_INBOUND_PORT" "$NODE_SITE_LOOPBACK"')
+                    if interactive:
+                        code, output = self.terminal(command, [
+                            ('Режим сайта [1]: ', '\n'),
+                            ('Порт HTTPS-сайта [443]: ', '\n'),
+                            ('Порт входа Xray в профиле панели [8443]: ', '\n')])
+                    else:
+                        result = subprocess.run(['bash', '-c', command, 'test', str(test_input.INSTALLER), str(self.root)],
+                                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+                        code, output = result.returncode, result.stdout + result.stderr
+                    self.assertEqual(code, 0, output)
+                    self.assertIn('MODE=standalone|443|8443|true', output)
+
+    def test_automatic_site_mode_respects_reserved_ports_and_existing_mode(self):
+        for mode, options, expected in (
+            ('', 'NODE_INBOUND_PORT=0443', 'selfsteal|false'),
+            ('', 'port_free() { [[ $1 != 443 ]]; }', 'selfsteal|false'),
+            ('', 'port_free() { [[ $1 != 9443 ]]; }', 'standalone|false'),
+            ('', 'NODE_INBOUND_PORT=9443; NODE_SITE_PORT=443', 'standalone|false'),
+            ('selfsteal', ':', 'selfsteal|false'),
+        ):
+            with self.subTest(mode=mode, options=options):
+                state = {'apiPort': 7289, 'nodeDomain': 'edge.example.com', 'nodeSiteMode': mode} if mode else None
+                command = self.command(state) + (
+                    f'YES=true; NODE_SITE_MODE=""; NODE_DOMAIN=edge.example.com; {options}; '
+                    'node_site_wizard; printf "MODE=%s|%s" "$NODE_SITE_MODE" "$NODE_SITE_LOOPBACK"')
+                code, output = self.terminal(command, [])
+                self.assertEqual(code, 0, output)
+                self.assertIn('MODE=' + expected, output)
+
+    def test_public_site_uses_http_redirect_only_on_available_tcp_80(self):
+        for setup, expected in (
+            (':', 'true'),
+            ('port_free() { [[ $1 != 80 ]]; }', 'false'),
+            ('NODE_INBOUND_PORT=80', 'false'),
+        ):
+            with self.subTest(setup=setup):
+                command = self.command() + (f'YES=true; NODE_SITE_MODE=standalone; NODE_DOMAIN=edge.example.com; {setup}; '
+                                            'node_site_wizard; printf "REDIRECT=%s" "$NODE_HTTP_REDIRECT"')
+                code, output = self.terminal(command, [])
+                self.assertEqual(code, 0, output)
+                self.assertIn('REDIRECT=' + expected, output)
 
     def test_existing_standalone_remains_the_default_during_migration(self):
         state = {'apiPort': 7289, 'nodeDomain': 'edge.example.com', 'nodeSiteMode': 'standalone',

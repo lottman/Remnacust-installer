@@ -8,19 +8,21 @@ Selection happens once. Restarting, updating the node or renewing its certificat
 
 ## Installation
 
-Use `install-node --node-domain DOMAIN` or enter the domain in the interactive installation. For a new installation, pressing Enter selects local selfsteal. Select the public HTTPS option to listen on all interfaces. Confirm the domain and choose a certificate method. No theme selection is required.
+Use `install-node --node-domain DOMAIN` or enter the domain in the interactive installation. For a new installation or a migration without a saved mode, pressing Enter selects public HTTPS if the website port is available and distinct from the Xray and API ports. If Xray uses TCP 443, select local selfsteal or a separate website port. Migration keeps a saved choice as the default. Confirm the domain and choose a certificate method. No theme selection is required.
 
 For direct selfsteal, point the domain at the node IP in DNS-only mode, without a TLS-terminating CDN. Xray accepts the public connection and forwards HTTPS requests to local Nginx. For new selfsteal installations, use `target: "127.0.0.1:9443"` and `xver: 0` in the Xray profile. The existing `/var/lib/remnacust/run/nginx.sock` with `xver: 1` is also supported. The installer verifies local HTTPS against the site's certificate. Configure the Xray profile in the panel.
 
 ### Standalone HTTPS and a cascade
 
-Installation and migration offer a standalone HTTPS website. The wizard asks for the website port (443 by default) and the Xray inbound port to configure in the panel (8443 by default). The API port is separate and is retained during migration. All three ports must differ. HTTP-01 reserves TCP 80 for certificate issuance and renewal; use DNS-01 or an existing certificate for other arrangements.
+Installation and migration offer a standalone HTTPS website. The wizard asks for the website port (443 by default) and the Xray inbound port to configure in the panel (8443 by default). The API port is separate and is retained during migration. All three ports must differ. On an available TCP 80, Nginx redirects HTTP requests addressed to the domain or IP to the HTTPS website domain. The first HTTP-01 certificate is issued before starting Nginx. Renewals use a dedicated webroot at `/.well-known/acme-challenge/` while the website stays up.
 
-Nginx serves HTTPS independently of the active Xray profile. Its local Unix socket remains available. Only the selected website TCP port is publicly allowed by the managed node firewall. A separate UFW application profile is used without enabling an initially disabled UFW or changing SSH rules. Allow that port in the provider's firewall too. Changing ports updates the managed website profile; removing the node or switching to selfsteal removes its website exception.
+Nginx serves HTTPS independently of the active Xray profile. Its local Unix socket remains available. When TCP 9443 is free and is not reserved for another node service, the installer also keeps `127.0.0.1:9443` listening for existing REALITY targets. The managed node firewall allows the website port and TCP 80 when the redirect is enabled. A separate UFW application profile is used without enabling an initially disabled UFW or changing SSH rules. Allow that port in the provider's firewall too. Changing ports updates the managed website profile; removing the node or switching to selfsteal removes its website exception.
 
 With UFW installed, a separate managed rule allows the API and selected TCP inbound only from the main server's IP/CIDR. Removing the node removes its own rule and managed `node-nginx` container and disables its certificate renewal timer. Other proxies, website files, certificates and backups are preserved.
 
-For HTTPS on 443 and REALITY on 8443, configure the panel profile with inbound port 8443, REALITY `target: "127.0.0.1:443"`, `xver: 0` and your domain in `serverNames`. The public Nginx listener does not require PROXY protocol. Enable `acceptProxyProtocol` on the Xray inbound only if the main server sends it. The Unix Nginx listener requires `xver: 1`.
+For HTTPS on 443 and REALITY on 8443, configure the panel profile with inbound port 8443, REALITY `target: "127.0.0.1:9443"` (or `"127.0.0.1:443"` if the private port is unavailable), `xver: 0` and your domain in `serverNames`. The public Nginx listener does not require PROXY protocol. Enable `acceptProxyProtocol` on the Xray inbound only if the main server sends it. The Unix Nginx listener requires `xver: 1`.
+
+Use the EU node address and API port under Nodes. For a cascade, configure the subscription host with the public address and port of the first proxy and the EU domain as SNI. The previous proxy must send a PROXY header when the EU inbound uses `acceptProxyProtocol`.
 
 The selected inbound port is saved and displayed in the installation instructions. Existing panel profiles are not rewritten. The `--port` option controls the node API port.
 

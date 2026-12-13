@@ -210,7 +210,7 @@ def add_unit(plan, item, state):
     return unit
 
 
-def prepare(root, component, hostname, page_id=None, tls_method=None, site_mode=None, site_port=None, inbound_port=None, manage_firewall=True):
+def prepare(root, component, hostname, page_id=None, tls_method=None, site_mode=None, site_port=None, inbound_port=None, manage_firewall=True, *, site_loopback=False, site_http_redirect=False):
     hostname = runtime.domain(hostname)
     if type(manage_firewall) is not bool or (not manage_firewall and component != 'node'):
         raise ManagementError('Отключение управления firewall доступно только для ноды')
@@ -220,12 +220,24 @@ def prepare(root, component, hostname, page_id=None, tls_method=None, site_mode=
     if site_mode is not None and (component != 'node' or site_mode not in ('selfsteal', 'standalone')):
         raise ManagementError('Недопустимый режим сайта ноды')
     mode = site_mode or state.get('nodeSiteMode', 'selfsteal')
+    if (site_loopback or site_http_redirect) and (component != 'node' or mode != 'standalone'):
+        raise ManagementError('Локальный HTTPS и HTTP-редирект настраиваются для отдельного сайта ноды')
     if component == 'node' and mode not in ('selfsteal', 'standalone'):
         raise ManagementError('Неизвестный режим сайта в настройках ноды')
     https_port = runtime.port(site_port if site_port is not None else state.get('nodeSitePort', 443))
     xray_port = runtime.port(inbound_port if inbound_port is not None else state.get('nodeInboundPort', 8443))
-    if component == 'node' and mode == 'standalone' and len({runtime.port(state['apiPort']), https_port, xray_port}) != 3:
-        raise ManagementError('Порты API, сайта и входа Xray должны отличаться')
+    previous_loopback = state.get('nodeSiteMode') == 'standalone' and state.get('nodeSelfstealPort') == runtime.SELFSTEAL_HTTPS_PORT
+    standalone_loopback = mode == 'standalone' and (site_loopback or previous_loopback)
+    previous_redirect = bool(state.get('nodeHttpRedirect'))
+    http_redirect = mode == 'standalone' and (site_http_redirect or previous_redirect)
+    if component == 'node' and mode == 'standalone':
+        ports = {runtime.port(state['apiPort']), https_port, xray_port}
+        if len(ports) != 3:
+            raise ManagementError('Порты API, сайта и входа Xray должны отличаться')
+        if standalone_loopback and runtime.SELFSTEAL_HTTPS_PORT in ports:
+            raise ManagementError(f'Порт {runtime.SELFSTEAL_HTTPS_PORT} зарезервирован для локального HTTPS Selfsteal')
+        if http_redirect and 80 in ports:
+            raise ManagementError('Порт 80 зарезервирован для HTTP-редиректа')
     shared = component == 'subscription-page' and (item.get('companion') or (
         state.get('component') == 'panel' and state.get('directory') == item['directory'] and state.get('project') == item['project']))
     if shared:
@@ -244,11 +256,13 @@ def prepare(root, component, hostname, page_id=None, tls_method=None, site_mode=
     backup.mkdir(mode=0o700, parents=True)
     plan = {'root': str(root), 'component': component, 'old': old, 'domain': hostname,
             'files': {}, 'records': {}, 'units': [], 'phase': 'prepared', 'backup': str(backup)}
-    if manage_firewall and component == 'node' and site_mode is not None:
+    if manage_firewall and component == 'node' and (site_mode is not None or site_http_redirect):
         previous_site_port = runtime.port(state.get('nodeSitePort', 443)) if state.get('nodeSiteMode') == 'standalone' else 0
         next_site_port = https_port if mode == 'standalone' else 0
-        if previous_site_port != next_site_port:
+        if previous_site_port != next_site_port or previous_redirect != http_redirect:
             plan['siteFirewall'] = {'before': previous_site_port, 'after': next_site_port}
+            if previous_redirect or http_redirect:
+                plan['siteFirewall'].update(httpBefore=previous_redirect, httpAfter=http_redirect)
     effective = state if component != 'subscription-page' or item.get('companion') else {
         **item, 'component': 'subscription-page', 'mainService': item['service'], 'applications': [item['service']],
         'extraServices': ['caddy'] if (Path(item['directory']) / 'Caddyfile').exists() else []}
@@ -295,17 +309,35 @@ def prepare(root, component, hostname, page_id=None, tls_method=None, site_mode=
             unit['running'][proxy] = bool(current and current.get('State', {}).get('Running'))
     unit['proxy'] = proxy
     proxy_path = directory / ('nginx.conf' if component == 'node' else 'Caddyfile')
-    configure_node_site = component == 'node' and (unit.get('addedProxy') or site_mode is not None)
+    configure_node_site = component == 'node' and (unit.get('addedProxy') or site_mode is not None or
+                                                   site_http_redirect or previous_redirect)
     if configure_node_site:
         if not unit.get('addedProxy'):
             previous_port = state.get('nodeSitePort', 443) if state.get('nodeSiteMode') == 'standalone' else None
             previous = safe_file(proxy_path).read_text()
-            if previous not in (runtime.nginx_config(old, previous_port),
-                                runtime.nginx_config(old, previous_port, selfsteal_tcp=False)):
+            expected = runtime.nginx_config(old, previous_port, standalone_loopback=previous_loopback,
+                                            http_redirect=previous_redirect)
+            legacy = not (previous_loopback or previous_redirect) and previous == runtime.nginx_config(
+                old, previous_port, selfsteal_tcp=False)
+            if previous != expected and not legacy:
                 raise ManagementError('Конфигурация Nginx изменена вручную; смените её порты вручную или восстановите управляемый вариант')
         if mode == 'selfsteal' and runtime.port(state['apiPort']) == runtime.SELFSTEAL_HTTPS_PORT:
             raise ManagementError(f'Порт {runtime.SELFSTEAL_HTTPS_PORT} зарезервирован для локального HTTPS Selfsteal. Выберите другой порт API ноды.')
-        text = runtime.nginx_config(hostname, https_port if mode == 'standalone' else None)
+        text = runtime.nginx_config(hostname, https_port if mode == 'standalone' else None,
+                                    standalone_loopback=standalone_loopback, http_redirect=http_redirect)
+        nginx = unit['after']['services'][proxy]
+        if 'command' not in nginx:
+            nginx['command'] = runtime.node_nginx_command()
+        mount = runtime.node_acme_mount(directory)
+        mounts = nginx.setdefault('volumes', [])
+        matching = [entry for entry in mounts if
+                    (entry.get('target') if isinstance(entry, dict) else entry.split(':')[1] if ':' in entry else entry) == runtime.NODE_ACME_PATH]
+        if matching and matching != [mount]:
+            raise ManagementError('У Nginx уже настроен другой каталог HTTP-01')
+        if http_redirect and not matching:
+            mounts.append(mount)
+        if previous_redirect and not http_redirect and matching:
+            mounts.remove(mount)
     else:
         text = proxy_text(safe_file(proxy_path).read_text(), old, hostname, 'nginx' if component == 'node' else 'caddy')
     edit_file(plan, proxy_path, text)
@@ -322,7 +354,11 @@ def prepare(root, component, hostname, page_id=None, tls_method=None, site_mode=
     elif component == 'node':
         updated['nodeDomain'] = hostname
         updated.update(nodeSiteMode=mode, nodeSitePort=https_port, nodeInboundPort=xray_port)
-        if mode == 'selfsteal' and configure_node_site:
+        if http_redirect:
+            updated['nodeHttpRedirect'] = True
+        else:
+            updated.pop('nodeHttpRedirect', None)
+        if standalone_loopback or (mode == 'selfsteal' and configure_node_site):
             updated['nodeSelfstealPort'] = runtime.SELFSTEAL_HTTPS_PORT
         elif mode == 'standalone':
             updated.pop('nodeSelfstealPort', None)
@@ -411,9 +447,12 @@ def restore_processes(plan, original=False):
                 pages.ready({**item, 'service': name})
 
 
-def set_site_firewall(port):
+def set_site_firewall(port, http_redirect=False):
+    args = [sys.executable, '-I', str(Path(__file__).with_name('node_firewall.py')), 'site', '--https-port', str(port)]
+    if http_redirect:
+        args.append('--http-redirect')
     try:
-        subprocess.run([sys.executable, '-I', str(Path(__file__).with_name('node_firewall.py')), 'site', '--https-port', str(port)], check=True, timeout=300)
+        subprocess.run(args, check=True, timeout=300)
     except subprocess.SubprocessError:
         raise ManagementError('Не удалось настроить доступ к HTTPS-сайту; проверьте firewall и приватный журнал') from None
 
@@ -423,7 +462,7 @@ def rollback(path):
     if plan['phase'] in ('complete', 'rolled-back', 'prepared'):
         return
     if plan.get('siteFirewallApplied'):
-        set_site_firewall(plan['siteFirewall']['before'])
+        set_site_firewall(plan['siteFirewall']['before'], *([True] if plan['siteFirewall'].get('httpBefore') else []))
     for unit in plan['units']:
         if unit.get('addedProxy'):
             candidate = Path(plan['backup']) / ('candidate-' + str(plan['units'].index(unit)) + '.json')
@@ -501,12 +540,14 @@ def apply(path, certificate=None, key=None):
             if unit.get('addedProxy'):
                 import node_site
                 node_site.install_site(Path(plan['directory']), plan['domain'])
+            if plan['tlsState'].get('nodeHttpRedirect'):
+                runtime.prepare_node_webroot(Path(plan['directory']))
             command(base, 'run', '--rm', '--no-deps', '--entrypoint', 'nginx', 'node-nginx', '-t')
         restore_processes(plan)
         if plan.get('siteFirewall'):
             plan['siteFirewallApplied'] = True
             runtime.write(path, plan)
-            set_site_firewall(plan['siteFirewall']['after'])
+            set_site_firewall(plan['siteFirewall']['after'], *([True] if plan['siteFirewall'].get('httpAfter') else []))
         for name, state in plan['records'].items():
             runtime.write(name, state)
         for unit in plan['units']:
@@ -588,6 +629,8 @@ def main():
     parser.add_argument('--tls-method', choices=['http', 'existing', 'cloudflare', 'gcore'])
     parser.add_argument('--site-mode', choices=['selfsteal', 'standalone'])
     parser.add_argument('--site-port'); parser.add_argument('--inbound-port')
+    parser.add_argument('--site-loopback', action='store_true')
+    parser.add_argument('--site-http-redirect', action='store_true')
     parser.add_argument('--no-firewall', action='store_true')
     for name in ('page-id', 'domain', 'plan', 'certificate', 'key'):
         parser.add_argument('--' + name)
@@ -595,7 +638,7 @@ def main():
     if args.no_firewall and (args.operation != 'prepare' or args.component != 'node'):
         parser.error('--no-firewall доступен только для prepare --component node')
     if args.operation == 'prepare':
-        print(prepare(args.root, args.component, args.domain, args.page_id, args.tls_method, args.site_mode, args.site_port, args.inbound_port, manage_firewall=not args.no_firewall))
+        print(prepare(args.root, args.component, args.domain, args.page_id, args.tls_method, args.site_mode, args.site_port, args.inbound_port, manage_firewall=not args.no_firewall, site_loopback=args.site_loopback, site_http_redirect=args.site_http_redirect))
     elif args.operation in ('apply', 'rollback', 'complete', 'stop-proxy'):
         import fcntl
         plan = safe_file(args.plan)

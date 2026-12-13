@@ -121,4 +121,12 @@ bash -n "$ACME_ROOT/renew.sh"
 ! grep -qE 'ufw_guard|--pre-hook|--post-hook|acme-open|acme-close' "$ACME_ROOT/renew.sh"
 grep -Fq -- "$CERTBOT" "$ACME_ROOT/renew.sh"
 printf 'PASS node renewal without a panel IP invokes Certbot directly without firewall hooks\n'
+printf '{"nodeHttpRedirect":true}\n' > "$STATE"
+get() { [[ $1 == nodeHttpRedirect ]] && printf 'True\n'; }
+PANEL_IP=192.0.2.1
+schedule_certificate_renewal
+bash -n "$ACME_ROOT/renew.sh"
+grep -Fq -- "--cert-name node.example.com --webroot --webroot-path $DEPLOY/acme-webroot" "$ACME_ROOT/renew.sh"
+! grep -qE -- '--standalone|--pre-hook|--post-hook' "$ACME_ROOT/renew.sh"
+printf 'PASS HTTP redirect renews via webroot without taking port 80 from Nginx\n'
 WORK=''

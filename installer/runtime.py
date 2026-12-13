@@ -837,14 +837,43 @@ def node_env(secret, number):
 
 
 SELFSTEAL_HTTPS_PORT = 9443
+NODE_ACME_PATH = '/var/lib/remnacust/acme-webroot'
+
+
+def node_nginx_command():
+    return ['sh', '-ec', r'''
+if [ -S /var/lib/remnacust/run/nginx.sock ]; then
+    sockets=$$(cat /proc/net/unix)
+    if ! printf '%s\n' "$$sockets" | grep -Eq '/nginx[.]sock$$'; then
+        rm -- /var/lib/remnacust/run/nginx.sock
+    fi
+fi
+exec /docker-entrypoint.sh nginx -g 'daemon off;'
+''']
+
+
+def node_acme_mount(directory):
+    return str(Path(directory) / 'acme-webroot') + ':' + NODE_ACME_PATH + ':ro'
+
+
+def prepare_node_webroot(directory):
+    webroot = Path(directory) / 'acme-webroot'
+    if webroot.is_symlink() or (webroot.exists() and not webroot.is_dir()):
+        fail('Небезопасный каталог HTTP-01 ноды')
+    webroot.mkdir(mode=0o755, exist_ok=True)
+    metadata = webroot.stat()
+    if hasattr(os, 'geteuid') and (metadata.st_uid != os.geteuid() or metadata.st_mode & 0o022):
+        fail('Небезопасные права каталога HTTP-01 ноды')
+    webroot.chmod(0o755)
 
 
 def wait_node_https(state, timeout=20):
+    ports = []
     if state.get('nodeSiteMode') == 'standalone':
-        number = port(state['nodeSitePort'])
-    elif state.get('nodeSiteMode') == 'selfsteal' and state.get('nodeSelfstealPort') == SELFSTEAL_HTTPS_PORT:
-        number = SELFSTEAL_HTTPS_PORT
-    else:
+        ports.append(port(state['nodeSitePort']))
+    if state.get('nodeSelfstealPort') == SELFSTEAL_HTTPS_PORT:
+        ports.append(SELFSTEAL_HTTPS_PORT)
+    if not ports:
         return
     hostname = domain(state['nodeDomain'])
     certificate = Path(state['directory']) / 'certs/fullchain.pem'
@@ -859,28 +888,55 @@ def wait_node_https(state, timeout=20):
     context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        try:
-            with socket.create_connection(('127.0.0.1', number), timeout=min(2, max(.1, deadline-time.monotonic()))) as raw:
-                with context.wrap_socket(raw, server_hostname=hostname) as secured:
-                    if hashlib.sha256(secured.getpeercert(binary_form=True)).digest() != expected:
-                        fail('На порту сайта отвечает другой TLS-сервис')
-                    secured.sendall(f'GET / HTTP/1.1\r\nHost: {hostname}\r\nConnection: close\r\n\r\n'.encode())
-                    if 200 <= int(secured.recv(512).split()[1]) < 400:
-                        return
-        except (OSError, ValueError, IndexError):
-            pass
-        time.sleep(.2)
-    fail('HTTPS-сайт не подтвердил готовность; проверьте порт, сертификат и журнал node-nginx')
+    while ports and time.monotonic() < deadline:
+        for number in ports[:]:
+            try:
+                with socket.create_connection(('127.0.0.1', number), timeout=min(2, max(.1, deadline-time.monotonic()))) as raw:
+                    with context.wrap_socket(raw, server_hostname=hostname) as secured:
+                        if hashlib.sha256(secured.getpeercert(binary_form=True)).digest() != expected:
+                            fail('На порту сайта отвечает другой TLS-сервис')
+                        secured.sendall(f'GET / HTTP/1.1\r\nHost: {hostname}\r\nConnection: close\r\n\r\n'.encode())
+                        if 200 <= int(secured.recv(512).split()[1]) < 400:
+                            ports.remove(number)
+            except (OSError, ValueError, IndexError):
+                pass
+        if ports:
+            time.sleep(.2)
+    if ports:
+        fail('HTTPS-сайт не подтвердил готовность на TCP ' + ', '.join(map(str, ports)) + '; проверьте сертификат и журнал node-nginx')
 
 
-def nginx_config(hostname, site_port=None, *, selfsteal_tcp=True):
+def nginx_config(hostname, site_port=None, *, selfsteal_tcp=True, standalone_loopback=False, http_redirect=False):
     hostname = domain(hostname)
+    tcp = ''
     if site_port is not None:
-        tcp = f'    listen 0.0.0.0:{port(site_port)} ssl;\n    listen [::]:{port(site_port)} ssl;\n'
-    else:
-        tcp = f'    listen 127.0.0.1:{SELFSTEAL_HTTPS_PORT} ssl;\n' if selfsteal_tcp else ''
-    return f'''server {{
+        number = port(site_port)
+        if standalone_loopback and number == SELFSTEAL_HTTPS_PORT:
+            fail(f'Порт {SELFSTEAL_HTTPS_PORT} уже используется публичным HTTPS-сайтом')
+        tcp = f'    listen 0.0.0.0:{number} ssl;\n    listen [::]:{number} ssl;\n'
+    if standalone_loopback or (site_port is None and selfsteal_tcp):
+        tcp += f'    listen 127.0.0.1:{SELFSTEAL_HTTPS_PORT} ssl;\n'
+    redirect = ''
+    if http_redirect:
+        if site_port is None or number == 80:
+            fail('Для HTTP-редиректа требуется отдельный HTTPS-порт')
+        authority = hostname if number == 443 else f'{hostname}:{number}'
+        redirect = rf'''server {{
+    listen 0.0.0.0:80 default_server;
+    listen [::]:80 default_server;
+    server_name {hostname};
+    server_tokens off;
+    location ~ ^/\.well-known/acme-challenge/[A-Za-z0-9_-]+$ {{
+        root {NODE_ACME_PATH};
+        default_type text/plain;
+        disable_symlinks on;
+        try_files $uri =404;
+    }}
+    location / {{ return 308 https://{authority}$request_uri; }}
+}}
+
+'''
+    return redirect + f'''server {{
     listen unix:/var/lib/remnacust/run/nginx.sock ssl proxy_protocol;
 {tcp}    server_name {hostname};
     ssl_certificate /var/lib/remnacust/tls/fullchain.pem;
@@ -1055,15 +1111,23 @@ def configure_panel_ipv6(config, state, mode):
         return copy.deepcopy(config)
 
 
-def fresh(component, directory, project, image, hostname='', number='3000', proxy='caddy', node_domain='', subscriptions='', subscription_image='', subscription_port='3010', panel_net_admin=False, node_net_admin=True, node_site_mode='selfsteal', node_site_port='443', node_inbound_port='8443'):
+def fresh(component, directory, project, image, hostname='', number='3000', proxy='caddy', node_domain='', subscriptions='', subscription_image='', subscription_port='3010', panel_net_admin=False, node_net_admin=True, node_site_mode='selfsteal', node_site_port='443', node_inbound_port='8443', *, node_site_loopback=False, node_http_redirect=False):
     if node_site_mode not in ('selfsteal', 'standalone'):
         fail('Неизвестный режим сайта ноды')
+    if node_site_loopback and (component != 'node' or node_site_mode != 'standalone'):
+        fail('Дополнительный локальный HTTPS доступен только для отдельного сайта ноды')
+    if node_http_redirect and (component != 'node' or node_site_mode != 'standalone'):
+        fail('HTTP-редирект доступен только для отдельного сайта ноды')
     if component == 'node' and node_site_mode == 'standalone' and not node_domain:
         fail('Для отдельного HTTPS-сайта нужен домен ноды')
     if component == 'node' and node_site_mode == 'standalone':
         values = [port(value) for value in (number, node_site_port, node_inbound_port)]
         if len(set(values)) != 3:
             fail('Порты API, сайта и входа Xray должны отличаться')
+        if node_site_loopback and SELFSTEAL_HTTPS_PORT in values:
+            fail(f'Порт {SELFSTEAL_HTTPS_PORT} зарезервирован для локального HTTPS Selfsteal')
+        if node_http_redirect and 80 in values:
+            fail('Порт 80 зарезервирован для HTTP-редиректа')
     if component == 'node' and node_domain and node_site_mode == 'selfsteal' and port(number) == SELFSTEAL_HTTPS_PORT:
         fail(f'Порт {SELFSTEAL_HTTPS_PORT} зарезервирован для локального HTTPS Selfsteal. Выберите другой порт API ноды.')
     if panel_net_admin and component != 'panel':
@@ -1122,10 +1186,12 @@ def fresh(component, directory, project, image, hostname='', number='3000', prox
             domain(node_domain)
             app['volumes'].append(str(directory / 'certs') + ':/var/lib/remnacust/tls:ro')
             services['node-nginx'] = dict(common, image='nginx:1.31.11-alpine', network_mode='host',
-                    volumes=[str(directory / 'nginx.conf') + ':/etc/nginx/conf.d/default.conf:ro',
+                    command=node_nginx_command(), volumes=[str(directory / 'nginx.conf') + ':/etc/nginx/conf.d/default.conf:ro',
                              str(directory / 'certs') + ':/var/lib/remnacust/tls:ro',
                              str(directory / 'run') + ':/var/lib/remnacust/run',
                              str(directory / 'www') + ':/usr/share/nginx/html:ro'])
+            if node_http_redirect:
+                services['node-nginx']['volumes'].append(node_acme_mount(directory))
             extras = ['node-nginx']
         result = {'name': project, 'services': services}
     state = {'schema': 1, 'component': component, 'directory': str(directory), 'project': project,
@@ -1141,7 +1207,9 @@ def fresh(component, directory, project, image, hostname='', number='3000', prox
             state['applications'].append('remnawave-subscription-page')
     else:
         state.update(nodeSiteMode=node_site_mode, nodeSitePort=port(node_site_port), nodeInboundPort=port(node_inbound_port))
-        if node_domain and node_site_mode == 'selfsteal':
+        if node_http_redirect:
+            state['nodeHttpRedirect'] = True
+        if node_domain and (node_site_mode == 'selfsteal' or node_site_loopback):
             state['nodeSelfstealPort'] = SELFSTEAL_HTTPS_PORT
     return result, state
 
@@ -1487,6 +1555,8 @@ def main():
     parser.add_argument('--node-no-net-admin', action='store_true')
     parser.add_argument('--node-site-mode', choices=['selfsteal', 'standalone'], default='selfsteal')
     parser.add_argument('--node-site-port', default='443'); parser.add_argument('--node-inbound-port', default='8443')
+    parser.add_argument('--node-site-loopback', action='store_true')
+    parser.add_argument('--node-http-redirect', action='store_true')
     parser.add_argument('--domain', default=''); parser.add_argument('--port', default='3000')
     parser.add_argument('--subscription-urls', default='')
     parser.add_argument('--subscription-image', default=''); parser.add_argument('--subscription-port', default='3010')
@@ -1579,9 +1649,13 @@ def main():
             fail('Небезопасный каталог сокетов ноды')
         node_site.install_site(p, domain(args.domain))
         (p/'run').mkdir(exist_ok=True); (p/'run').chmod(0o755)
-        write(p/'nginx.conf', nginx_config(args.domain, args.node_site_port if args.node_site_mode == 'standalone' else None))
+        config = nginx_config(args.domain, args.node_site_port if args.node_site_mode == 'standalone' else None,
+                              standalone_loopback=args.node_site_loopback, http_redirect=args.node_http_redirect)
+        if args.node_http_redirect:
+            prepare_node_webroot(p)
+        write(p/'nginx.conf', config)
     elif args.operation == 'fresh':
-        config, state = fresh(args.component, args.directory, args.project, args.image, args.domain, args.port, args.proxy, args.node_domain, args.subscription_urls, args.subscription_image, args.subscription_port, args.panel_net_admin, not args.node_no_net_admin, args.node_site_mode, args.node_site_port, args.node_inbound_port)
+        config, state = fresh(args.component, args.directory, args.project, args.image, args.domain, args.port, args.proxy, args.node_domain, args.subscription_urls, args.subscription_image, args.subscription_port, args.panel_net_admin, not args.node_no_net_admin, args.node_site_mode, args.node_site_port, args.node_inbound_port, node_site_loopback=args.node_site_loopback, node_http_redirect=args.node_http_redirect)
         state['composeFiles'] = [str(Path(args.target).resolve())]
         state['composeEntryPoint'] = str(Path(args.target).resolve())
         write(args.target, config); write(args.state, state)

@@ -66,6 +66,52 @@ class ManagementTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             runtime.fresh('node', directory, 'nodefixture', 'node:fixture', number='4433', node_site_mode='standalone', node_site_port='4433')
 
+    def test_public_site_keeps_loopback_tls_target_through_domain_changes(self):
+        directory = self.root / 'node'; directory.mkdir()
+        record = self.root / 'registry/node.json'
+        old = 'edge.example.test'
+        new = 'edge-new.example.test'
+        config, state = runtime.fresh('node', directory, 'nodefixture', 'node:fixture', number='7289',
+                                      node_domain=old, node_site_mode='standalone', node_site_loopback=True)
+        self.assertEqual(state['nodeSelfstealPort'], 9443)
+        runtime.write(directory / 'docker-compose.yml', config)
+        runtime.write(record, state)
+        path = directory / 'nginx.conf'
+        runtime.write(path, runtime.nginx_config(old, 443, standalone_loopback=True))
+        plan = runtime.load(manage.prepare(self.root, 'node', new, site_mode='standalone'))
+        rendered = plan['files'][str(path)]['after']
+        self.assertEqual(rendered, runtime.nginx_config(new, 443, standalone_loopback=True))
+        self.assertIn('listen 0.0.0.0:443 ssl;', rendered)
+        self.assertIn('listen 127.0.0.1:9443 ssl;', rendered)
+        self.assertEqual(plan['records'][str(record)]['nodeSelfstealPort'], 9443)
+        with self.assertRaisesRegex(manage.ManagementError, '9443'):
+            manage.prepare(self.root, 'node', new, site_mode='standalone', inbound_port='9443')
+
+    def test_migration_adds_http_redirect_and_acme_mount(self):
+        directory = self.root / 'node'; directory.mkdir()
+        record = self.root / 'registry/node.json'
+        config, state = runtime.fresh('node', directory, 'nodefixture', 'node:fixture', number='7289')
+        runtime.write(directory / 'docker-compose.yml', config)
+        runtime.write(record, state)
+        plan = runtime.load(manage.prepare(self.root, 'node', 'edge.example.test', tls_method='http',
+                                           site_mode='standalone', site_loopback=True, site_http_redirect=True))
+        nginx = plan['units'][0]['after']['services']['node-nginx']
+        self.assertIn(runtime.node_acme_mount(directory), nginx['volumes'])
+        self.assertEqual(nginx['command'], runtime.node_nginx_command())
+        self.assertTrue(plan['records'][str(record)]['nodeHttpRedirect'])
+        self.assertEqual(plan['siteFirewall'], {'before': 0, 'after': 443, 'httpBefore': False, 'httpAfter': True})
+        text = plan['files'][str(directory / 'nginx.conf')]['after']
+        self.assertIn('return 308 https://edge.example.test$request_uri;', text)
+        self.assertTrue(text.startswith('server {\n    listen 0.0.0.0:80 default_server;'))
+        state = plan['records'][str(record)]
+        runtime.write(record, state)
+        runtime.write(directory / 'docker-compose.yml', plan['units'][0]['after'])
+        runtime.write(directory / 'nginx.conf', text)
+        change = runtime.load(manage.prepare(self.root, 'node', 'new.example.test'))
+        updated = change['files'][str(directory / 'nginx.conf')]['after']
+        self.assertIn('return 308 https://new.example.test$request_uri;', updated)
+        self.assertNotIn('edge.example.test', updated)
+
     def test_first_node_standalone_domain_preserves_api_and_sets_public_site_port(self):
         directory = self.root / 'node'; directory.mkdir()
         config, state = runtime.fresh('node', directory, 'nodefixture', 'node:fixture', number='7289')

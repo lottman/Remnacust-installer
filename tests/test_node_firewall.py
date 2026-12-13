@@ -806,6 +806,8 @@ class PolicyValidation(unittest.TestCase):
             with patch.object(guard.shutil, 'which', return_value='/usr/sbin/ufw'), patch.object(guard, 'run', side_effect=lambda *args, **kwargs: calls.append(args)):
                 guard.site_access(4433, profile)
                 self.assertIn('ports=4433/tcp\n', profile.read_text())
+                guard.site_access(4433, profile, http_redirect=True)
+                self.assertIn('ports=80,4433/tcp\n', profile.read_text())
                 guard.site_access(9443, profile)
                 self.assertIn('ports=9443/tcp\n', profile.read_text())
                 guard.site_access(0, profile)
