@@ -147,9 +147,14 @@ class InputWorkflowTests(unittest.TestCase):
         self.assertNotIn('UNEXPECTED-ACTION', output)
 
     def test_email_repeats_empty_and_invalid_answers_without_advancing_tls_wizard(self):
-        command = 'source "$1"; WORK="$2"; COMPONENT=node; PORT=2222; PANEL_IP=1.1.1.1; NODE_DOMAIN=edge.example.com; TLS_METHOD=http; certificate_wizard; printf "EMAIL=%s" "$EMAIL"'
+        command = ('source "$1"; WORK="$2"; HELPER="$(dirname "$1")/runtime.py"; ACTION=install-node; '
+                   'COMPONENT=node; PORT=2222; PANEL_IP=1.1.1.1; NODE_DOMAIN=edge.example.com; TLS_METHOD=http; '
+                   'port_free() { return 0; }; certificate_wizard; printf "EMAIL=%s" "$EMAIL"')
         prompt = "Email для Let's Encrypt: "
-        code, output = self.terminal(command, [(prompt, '\n'), (prompt, '\n'), (prompt, 'invalid\n'), (prompt, ' test@example.com  \n')])
+        code, output = self.terminal(command, [
+            ('Установить публичный HTTPS-сайт? y/n [y]: ', 'n\n'),
+            ('Установить локальный Selfsteal (127.0.0.1:9443)? y/n [y]: ', 'y\n'),
+            (prompt, '\n'), (prompt, '\n'), (prompt, 'invalid\n'), (prompt, ' test@example.com  \n')])
         self.assertEqual(code, 0, output)
         self.assertIn('EMAIL=test@example.com', output)
 
@@ -577,11 +582,16 @@ main "$@"
         self.assertEqual(output.count('Выберите номер от 0 до 10.'), 1, output)
 
     def test_node_tls_prompt_uses_the_same_yes_no_answers(self):
-        command = ('source "$1"; WORK="$2"; HELPER="$(dirname "$1")/runtime.py"; COMPONENT=node; PORT=2222; PANEL_IP=1.1.1.1; TLS_METHOD=existing; '
-                   'CERT_FILE=/test/cert; KEY_FILE=/test/key; certificate_wizard; printf "NODE-DOMAIN=%s" "$NODE_DOMAIN"')
-        code, output = self.terminal(command, [('Настроить TLS/XHTTP на ноде? y/n [n]: ', 'д\n'),
-                                              ('Домен ноды: ', 'edge.example.com\n'),
-                                              ('Использовать домен edge.example.com? y/n [y]: ', '\n')])
+        command = ('source "$1"; WORK="$2"; HELPER="$(dirname "$1")/runtime.py"; ACTION=install-node; '
+                   'COMPONENT=node; PORT=2222; PANEL_IP=1.1.1.1; TLS_METHOD=existing; CERT_FILE=/test/cert; '
+                   'KEY_FILE=/test/key; port_free() { return 0; }; '
+                   'certificate_wizard; printf "NODE-DOMAIN=%s" "$NODE_DOMAIN"')
+        code, output = self.terminal(command, [
+            ('Настроить TLS/XHTTP на ноде? y/n [n]: ', 'д\n'),
+            ('Домен ноды: ', 'edge.example.com\n'),
+            ('Использовать домен edge.example.com? y/n [y]: ', '\n'),
+            ('Установить публичный HTTPS-сайт? y/n [y]: ', 'н\n'),
+            ('Установить локальный Selfsteal (127.0.0.1:9443)? y/n [y]: ', 'д\n')])
         self.assertEqual(code, 0, output)
         self.assertIn('NODE-DOMAIN=edge.example.com', output)
 
