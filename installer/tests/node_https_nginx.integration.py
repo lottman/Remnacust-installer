@@ -10,6 +10,8 @@ import tempfile
 os.environ.setdefault('IMAGE', 'nginx:1.31.11-alpine')
 source = Path(__file__).resolve().parents[2]
 module = runpy.run_path(str(source / 'installer/tests/node_site_nginx.integration.py'), run_name='node_https_fixture')
+
+
 def assert_curl_rejected(command, expected_error, *args):
     result = subprocess.run([*command, *args], capture_output=True, text=True, timeout=8)
     assert result.returncode == expected_error and not result.stdout, (result.returncode, result.stdout, result.stderr)

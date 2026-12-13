@@ -182,11 +182,11 @@ class Fixture:
         assert not any(inspected['NetworkSettings']['Ports'].values())
         try:
             connection = self.connect(hostname='wrong.example.com')
-        except ssl.SSLCertVerificationError:
-            pass
+        except ssl.SSLError as error:
+            assert error.reason == 'TLSV1_UNRECOGNIZED_NAME', error
         else:
             connection.close()
-            raise AssertionError('TLS hostname verification was bypassed')
+            raise AssertionError('TLS accepted an unrecognized server name')
         try:
             connection = self.connect(proxy=False)
         except (OSError, ssl.SSLError):
