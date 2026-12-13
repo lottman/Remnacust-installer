@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 umask 077
 export PYTHONDONTWRITEBYTECODE=1
-HELPER_BUNDLE_SHA256='08b679834c6e71a648b37a95a9d75e3f3e655e2b69bb08c081cf1e1a4a03cf12'
+HELPER_BUNDLE_SHA256='b2696e075026e346a8c454cd61b8c93f7bafb632b1fabd311e8a54046c537d93'
 ENTRY_SCRIPT_PATH="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/${BASH_SOURCE[0]##*/}"
 HELPER_ROOT='' HELPER_ENTRY='' INSTALLED_HELPER_ROOT=''
 
@@ -20,7 +20,7 @@ PANEL_IPV6_MODE=auto PANEL_IPV6_MODE_SET=false
 NODE_NET_ADMIN=false
 NODE_NET_ADMIN_ADDED=false
 NODE_DOMAIN_CONFIRMED=''
-NODE_SITE_MODE='' NODE_SITE_PORT='' NODE_INBOUND_PORT='' NODE_SITE_LOOPBACK=false NODE_HTTP_REDIRECT=false
+NODE_SITE_MODE='' NODE_SITE_PORT='' NODE_INBOUND_PORT='' NODE_SITE_LOOPBACK=false NODE_SITE_LOOPBACK_CHOICE='' NODE_HTTP_REDIRECT=false
 NODE_MIGRATION_TLS=false
 NODE_CORE_REQUIRED=false
 ALLOW_DISRUPTION=false
@@ -1485,7 +1485,11 @@ manage_component_action() {
     if [[ $requested_component == node && -z $PANEL_IP ]]; then options+=(--no-firewall); fi
     if [[ $requested_component == node && -n $NODE_SITE_MODE ]]; then
         options+=(--site-mode "$NODE_SITE_MODE" --site-port "${NODE_SITE_PORT:-443}" --inbound-port "${NODE_INBOUND_PORT:-8443}")
-        if $NODE_SITE_LOOPBACK; then options+=(--site-loopback); fi
+        if $NODE_SITE_LOOPBACK; then
+            options+=(--site-loopback)
+        elif [[ $NODE_SITE_MODE == standalone && $NODE_SITE_LOOPBACK_CHOICE == no ]]; then
+            options+=(--no-site-loopback)
+        fi
         if $NODE_HTTP_REDIRECT; then options+=(--site-http-redirect); fi
     fi
     DOMAIN_PLAN=$(python3 -I "$HELPER_ROOT/management.py" prepare --root "$ROOT" --component "$requested_component" --domain "$requested_domain" "${options[@]}") || return $?
@@ -2532,8 +2536,9 @@ tls_helper() {
 }
 node_site_wizard() {
     [[ -n $NODE_DOMAIN ]] || return 0
-    local choice stored_mode='' stored_loopback='' stored_redirect='' requested_site_port=$NODE_SITE_PORT default_mode=selfsteal default_choice=2
-    NODE_SITE_LOOPBACK=false NODE_HTTP_REDIRECT=false
+    local public_choice default_public=n default_selfsteal=y
+    local stored_mode='' stored_loopback='' stored_redirect='' requested_site_port=$NODE_SITE_PORT default_mode=selfsteal
+    NODE_SITE_LOOPBACK=false NODE_SITE_LOOPBACK_CHOICE='' NODE_HTTP_REDIRECT=false
     if [[ -n $STATE && -f $STATE ]]; then
         stored_mode=$(python3 -c 'import json,sys;s=json.load(open(sys.argv[1]));print(s.get("nodeSiteMode","selfsteal") if s.get("nodeDomain") else "")' "$STATE") || return $?
         stored_loopback=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("nodeSelfstealPort",""))' "$STATE") || return $?
@@ -2550,11 +2555,22 @@ node_site_wizard() {
          port_free "$((10#${NODE_SITE_PORT:-443}))" >/dev/null 2>&1; then
         default_mode=standalone
     fi
-    [[ $default_mode != standalone ]] || default_choice=1
     if [[ -z $NODE_SITE_MODE && -t 0 && ( $ACTION == install-node || $ACTION == migrate-remnawave-node ) ]] && ! $YES; then
-        printf '\n  Сайт ноды\n  1  Публичный HTTPS-сайт (все интерфейсы)\n  2  Selfsteal через Xray (локальный HTTPS 127.0.0.1:9443)\n'
-        choice=$(ask 'Режим сайта' "$default_choice") || return $?
-        case "$choice" in 1) NODE_SITE_MODE=standalone;; 2) NODE_SITE_MODE=selfsteal;; *) die 'Выберите 1 или 2';; esac
+        [[ $default_mode != standalone ]] || default_public=y
+        if [[ $stored_loopback != 9443 ]] &&
+           { [[ $stored_mode == standalone ]] || ! port_free 9443 >/dev/null 2>&1; }; then
+            default_selfsteal=n
+        fi
+        public_choice=$(ask_yes_no 'Установить публичный HTTPS-сайт?' "$default_public") || return $?
+        NODE_SITE_LOOPBACK_CHOICE=$(ask_yes_no 'Установить локальный Selfsteal (127.0.0.1:9443)?' "$default_selfsteal") || return $?
+        if [[ $public_choice == yes ]]; then
+            NODE_SITE_MODE=standalone
+        elif [[ $NODE_SITE_LOOPBACK_CHOICE == yes ]]; then
+            NODE_SITE_MODE=selfsteal
+        else
+            NODE_DOMAIN='' NODE_DOMAIN_CONFIRMED='' NODE_SITE_PORT='' NODE_INBOUND_PORT='' TLS_METHOD=''
+            return 0
+        fi
     fi
     NODE_SITE_MODE=${NODE_SITE_MODE:-$default_mode}
     [[ $NODE_SITE_MODE == selfsteal || $NODE_SITE_MODE == standalone ]] || die 'Режим сайта: selfsteal или standalone'
@@ -2574,9 +2590,13 @@ node_site_wizard() {
         helper validate --port "$NODE_INBOUND_PORT" >/dev/null || return $?
         NODE_SITE_PORT=$((10#$NODE_SITE_PORT)); NODE_INBOUND_PORT=$((10#$NODE_INBOUND_PORT))
         [[ $NODE_SITE_PORT != "$((10#${PORT:-2222}))" && $NODE_INBOUND_PORT != "$((10#${PORT:-2222}))" && $NODE_SITE_PORT != "$NODE_INBOUND_PORT" ]] || die 'Порты API, сайта и входа Xray должны отличаться'
-        if ((10#${PORT:-2222} != 9443 && NODE_SITE_PORT != 9443 && NODE_INBOUND_PORT != 9443)) &&
-           { [[ $stored_loopback == 9443 ]] || port_free 9443 >/dev/null 2>&1; }; then
-            NODE_SITE_LOOPBACK=true
+        if [[ $NODE_SITE_LOOPBACK_CHOICE != no ]]; then
+            if ((10#${PORT:-2222} != 9443 && NODE_SITE_PORT != 9443 && NODE_INBOUND_PORT != 9443)) &&
+               { [[ $stored_loopback == 9443 ]] || port_free 9443 >/dev/null 2>&1; }; then
+                NODE_SITE_LOOPBACK=true
+            elif [[ $NODE_SITE_LOOPBACK_CHOICE == yes ]]; then
+                die 'Для Selfsteal нужен свободный TCP 9443. Выберите другие порты API, HTTPS-сайта и входа Xray.'
+            fi
         fi
         if ((10#${PORT:-2222} != 80 && NODE_SITE_PORT != 80 && NODE_INBOUND_PORT != 80)) &&
            { [[ $stored_redirect == True ]] || port_free 80 >/dev/null 2>&1; }; then
@@ -2620,8 +2640,9 @@ certificate_wizard() {
             [[ -z $TLS_METHOD$CERT_FILE$KEY_FILE$DNS_CREDENTIALS$EMAIL$NODE_SITE_PORT$NODE_INBOUND_PORT && $NODE_SITE_MODE != standalone ]] || die 'Для TLS и сайта ноды укажите --node-domain'
             return 0
         fi
-        domain=$NODE_DOMAIN; suggested=http
         node_site_wizard || return $?
+        [[ -n $NODE_DOMAIN ]] || return 0
+        domain=$NODE_DOMAIN; suggested=http
     fi
     if [[ -z $TLS_METHOD ]]; then
         if [[ -t 0 ]] && ! $YES; then

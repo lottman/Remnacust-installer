@@ -1,5 +1,5 @@
 {
-  "entry_sha256": "46ac37771316873c842ab90422bdecc3b9b6e31e5be82ab57dace671b7192a00",
+  "entry_sha256": "f04d82a7743786ef2fdffc82b2497c18442410fbc008677b2d36abb077a02ede",
   "files": {
     "LICENSE": {
       "bytes": 33878,
@@ -30,8 +30,8 @@
       "sha256": "dce0cb295fcfac38a5c08698078b0076b11ebfc562d00a80804ac077bb7795c5"
     },
     "management.py": {
-      "bytes": 38224,
-      "sha256": "528ac1fa44bda1906e000de016af3c10587d65d43ffd5d7b570b93f51a1a9554"
+      "bytes": 38487,
+      "sha256": "ab850e6d682dc53abb94804f663cb344093d848b36e8151a8ac38609fe3ca49d"
     },
     "marzban.py": {
       "bytes": 14142,

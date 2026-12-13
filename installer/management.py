@@ -210,7 +210,7 @@ def add_unit(plan, item, state):
     return unit
 
 
-def prepare(root, component, hostname, page_id=None, tls_method=None, site_mode=None, site_port=None, inbound_port=None, manage_firewall=True, *, site_loopback=False, site_http_redirect=False):
+def prepare(root, component, hostname, page_id=None, tls_method=None, site_mode=None, site_port=None, inbound_port=None, manage_firewall=True, *, site_loopback=None, site_http_redirect=False):
     hostname = runtime.domain(hostname)
     if type(manage_firewall) is not bool or (not manage_firewall and component != 'node'):
         raise ManagementError('Отключение управления firewall доступно только для ноды')
@@ -227,7 +227,7 @@ def prepare(root, component, hostname, page_id=None, tls_method=None, site_mode=
     https_port = runtime.port(site_port if site_port is not None else state.get('nodeSitePort', 443))
     xray_port = runtime.port(inbound_port if inbound_port is not None else state.get('nodeInboundPort', 8443))
     previous_loopback = state.get('nodeSiteMode') == 'standalone' and state.get('nodeSelfstealPort') == runtime.SELFSTEAL_HTTPS_PORT
-    standalone_loopback = mode == 'standalone' and (site_loopback or previous_loopback)
+    standalone_loopback = mode == 'standalone' and (previous_loopback if site_loopback is None else site_loopback)
     previous_redirect = bool(state.get('nodeHttpRedirect'))
     http_redirect = mode == 'standalone' and (site_http_redirect or previous_redirect)
     if component == 'node' and mode == 'standalone':
@@ -629,7 +629,10 @@ def main():
     parser.add_argument('--tls-method', choices=['http', 'existing', 'cloudflare', 'gcore'])
     parser.add_argument('--site-mode', choices=['selfsteal', 'standalone'])
     parser.add_argument('--site-port'); parser.add_argument('--inbound-port')
-    parser.add_argument('--site-loopback', action='store_true')
+    loopback_options = parser.add_mutually_exclusive_group()
+    loopback_options.add_argument('--site-loopback', action='store_true', dest='site_loopback')
+    loopback_options.add_argument('--no-site-loopback', action='store_false', dest='site_loopback')
+    parser.set_defaults(site_loopback=None)
     parser.add_argument('--site-http-redirect', action='store_true')
     parser.add_argument('--no-firewall', action='store_true')
     for name in ('page-id', 'domain', 'plan', 'certificate', 'key'):

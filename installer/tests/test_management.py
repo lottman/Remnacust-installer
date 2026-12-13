@@ -84,6 +84,10 @@ class ManagementTests(unittest.TestCase):
         self.assertIn('listen 0.0.0.0:443 ssl;', rendered)
         self.assertIn('listen 127.0.0.1:9443 ssl;', rendered)
         self.assertEqual(plan['records'][str(record)]['nodeSelfstealPort'], 9443)
+        public_only = runtime.load(manage.prepare(self.root, 'node', new, site_mode='standalone', site_loopback=False))
+        self.assertNotIn('nodeSelfstealPort', public_only['records'][str(record)])
+        self.assertIn('listen 0.0.0.0:443 ssl;', public_only['files'][str(path)]['after'])
+        self.assertNotIn('listen 127.0.0.1:9443', public_only['files'][str(path)]['after'])
         with self.assertRaisesRegex(manage.ManagementError, '9443'):
             manage.prepare(self.root, 'node', new, site_mode='standalone', inbound_port='9443')
 

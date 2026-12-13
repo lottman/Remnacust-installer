@@ -102,7 +102,8 @@ class NodeMigrationWizardTests(unittest.TestCase):
                 ('Настроить TLS/XHTTP на ноде? y/n [n]: ', 'y\n'),
                 ('Домен ноды: ', 'edge.example.com\n'),
                 ('Использовать домен edge.example.com? y/n [y]: ', '\n'),
-                ('Режим сайта [1]: ', '1\n'),
+                ('Установить публичный HTTPS-сайт? y/n [y]: ', 'y\n'),
+                ('Установить локальный Selfsteal (127.0.0.1:9443)? y/n [y]: ', 'y\n'),
                 ('Порт HTTPS-сайта [443]: ', '4433\n'),
                 ('Порт входа Xray в профиле панели [8443]: ', '8444\n')])
             self.assertEqual(code, 0, output)
@@ -117,7 +118,8 @@ class NodeMigrationWizardTests(unittest.TestCase):
                                                 'printf "MODE=%s|%s|%s|%s" "$NODE_SITE_MODE" "$NODE_SITE_PORT" "$NODE_INBOUND_PORT" "$NODE_SITE_LOOPBACK"')
                     if interactive:
                         code, output = self.terminal(command, [
-                            ('Режим сайта [1]: ', '\n'),
+                            ('Установить публичный HTTPS-сайт? y/n [y]: ', '\n'),
+                            ('Установить локальный Selfsteal (127.0.0.1:9443)? y/n [y]: ', '\n'),
                             ('Порт HTTPS-сайта [443]: ', '\n'),
                             ('Порт входа Xray в профиле панели [8443]: ', '\n')])
                     else:
@@ -157,6 +159,50 @@ class NodeMigrationWizardTests(unittest.TestCase):
                 self.assertEqual(code, 0, output)
                 self.assertIn('REDIRECT=' + expected, output)
 
+    def test_web_and_selfsteal_can_be_selected_independently(self):
+        for public, selfsteal, expected in (
+            ('y', 'y', 'standalone|true|edge.example.com|existing'),
+            ('y', 'n', 'standalone|false|edge.example.com|existing'),
+            ('n', 'y', 'selfsteal|false|edge.example.com|existing'),
+            ('n', 'n', '|false||'),
+        ):
+            with self.subTest(public=public, selfsteal=selfsteal):
+                command = self.command() + (
+                    'ACTION=install-node; NODE_SITE_MODE=""; NODE_DOMAIN=edge.example.com; '
+                    'PORT=7289; PANEL_IP=192.0.2.1; TLS_METHOD=existing; '
+                    'CERT_FILE=/fixture/cert; KEY_FILE=/fixture/key; certificate_wizard; '
+                    'printf "RESULT=%s|%s|%s|%s" "$NODE_SITE_MODE" "$NODE_SITE_LOOPBACK" "$NODE_DOMAIN" "$TLS_METHOD"')
+                prompts = [
+                    ('Установить публичный HTTPS-сайт? y/n [y]: ', public + '\n'),
+                    ('Установить локальный Selfsteal (127.0.0.1:9443)? y/n [y]: ', selfsteal + '\n'),
+                ]
+                if public == 'y':
+                    prompts += [('Порт HTTPS-сайта [443]: ', '\n'),
+                                ('Порт входа Xray в профиле панели [8443]: ', '\n')]
+                code, output = self.terminal(command, prompts)
+                self.assertEqual(code, 0, output)
+                self.assertIn('RESULT=' + expected, output)
+
+    def test_occupied_loopback_defaults_to_public_only(self):
+        for selection in ('', 'y'):
+            with self.subTest(selection=selection):
+                command = self.command() + (
+                    'ACTION=install-node; NODE_SITE_MODE=""; NODE_DOMAIN=edge.example.com; PORT=7289; '
+                    'port_free() { [[ $1 != 9443 ]]; }; node_site_wizard; '
+                    'printf "MODE=%s|%s" "$NODE_SITE_MODE" "$NODE_SITE_LOOPBACK"')
+                code, output = self.terminal(command, [
+                    ('Установить публичный HTTPS-сайт? y/n [y]: ', '\n'),
+                    ('Установить локальный Selfsteal (127.0.0.1:9443)? y/n [n]: ', selection + '\n'),
+                    ('Порт HTTPS-сайта [443]: ', '\n'),
+                    ('Порт входа Xray в профиле панели [8443]: ', '\n'),
+                ])
+                if selection == 'y':
+                    self.assertEqual(code, 1, output)
+                    self.assertIn('Для Selfsteal нужен свободный TCP 9443', output)
+                else:
+                    self.assertEqual(code, 0, output)
+                    self.assertIn('MODE=standalone|false', output)
+
     def test_existing_standalone_remains_the_default_during_migration(self):
         state = {'apiPort': 7289, 'nodeDomain': 'edge.example.com', 'nodeSiteMode': 'standalone',
                  'nodeSitePort': 4433, 'nodeInboundPort': 8444}
@@ -164,7 +210,8 @@ class NodeMigrationWizardTests(unittest.TestCase):
             'NODE_DOMAIN=edge.example.com; PORT=7289; node_site_wizard; '
             'printf "MODE=%s|%s|%s" "$NODE_SITE_MODE" "$NODE_SITE_PORT" "$NODE_INBOUND_PORT"')
         code, output = self.terminal(command, [
-            ('Режим сайта [1]: ', '\n'),
+            ('Установить публичный HTTPS-сайт? y/n [y]: ', '\n'),
+            ('Установить локальный Selfsteal (127.0.0.1:9443)? y/n [n]: ', '\n'),
             ('Порт HTTPS-сайта [4433]: ', '\n'),
             ('Порт входа Xray в профиле панели [8444]: ', '\n')])
         self.assertEqual(code, 0, output)
