@@ -31,6 +31,8 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(config['services']['node-nginx']['network_mode'], 'host')
         rendered = runtime.nginx_config('edge.example.test')
         self.assertEqual([line.strip() for line in rendered.splitlines() if line.strip().startswith('listen ')], [
+            'listen unix:/var/lib/remnacust/run/nginx.sock ssl proxy_protocol default_server;',
+            'listen 127.0.0.1:9443 ssl default_server;',
             'listen unix:/var/lib/remnacust/run/nginx.sock ssl proxy_protocol;',
             'listen 127.0.0.1:9443 ssl;',
         ])

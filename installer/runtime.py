@@ -908,14 +908,20 @@ def wait_node_https(state, timeout=20):
 
 def nginx_config(hostname, site_port=None, *, selfsteal_tcp=True, standalone_loopback=False, http_redirect=False):
     hostname = domain(hostname)
-    tcp = ''
+    tls_addresses = ['unix:/var/lib/remnacust/run/nginx.sock ssl proxy_protocol']
     if site_port is not None:
         number = port(site_port)
         if standalone_loopback and number == SELFSTEAL_HTTPS_PORT:
             fail(f'Порт {SELFSTEAL_HTTPS_PORT} уже используется публичным HTTPS-сайтом')
-        tcp = f'    listen 0.0.0.0:{number} ssl;\n    listen [::]:{number} ssl;\n'
+        tls_addresses.extend((f'0.0.0.0:{number} ssl', f'[::]:{number} ssl'))
     if standalone_loopback or (site_port is None and selfsteal_tcp):
-        tcp += f'    listen 127.0.0.1:{SELFSTEAL_HTTPS_PORT} ssl;\n'
+        tls_addresses.append(f'127.0.0.1:{SELFSTEAL_HTTPS_PORT} ssl')
+    tls_listen = ''.join(f'    listen {address};\n' for address in tls_addresses)
+    default_tls_listen = ''.join(f'    listen {address} default_server;\n' for address in tls_addresses)
+    host_pattern = hostname.replace('.', '[.]')
+    host_guard = f'''    if ($host != {hostname}) {{ return 421; }}
+    if ($http_host !~* ^{host_pattern}[.]?(:[0-9]+)?$) {{ return 421; }}
+'''
     redirect = ''
     if http_redirect:
         if site_port is None or number == 80:
@@ -924,9 +930,16 @@ def nginx_config(hostname, site_port=None, *, selfsteal_tcp=True, standalone_loo
         redirect = rf'''server {{
     listen 0.0.0.0:80 default_server;
     listen [::]:80 default_server;
+    server_tokens off;
+    return 444;
+}}
+
+server {{
+    listen 0.0.0.0:80;
+    listen [::]:80;
     server_name {hostname};
     server_tokens off;
-    location ~ ^/\.well-known/acme-challenge/[A-Za-z0-9_-]+$ {{
+{host_guard}    location ~ ^/\.well-known/acme-challenge/[A-Za-z0-9_-]+$ {{
         root {NODE_ACME_PATH};
         default_type text/plain;
         disable_symlinks on;
@@ -937,9 +950,15 @@ def nginx_config(hostname, site_port=None, *, selfsteal_tcp=True, standalone_loo
 
 '''
     return redirect + f'''server {{
-    listen unix:/var/lib/remnacust/run/nginx.sock ssl proxy_protocol;
-{tcp}    server_name {hostname};
-    ssl_certificate /var/lib/remnacust/tls/fullchain.pem;
+{default_tls_listen}    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_reject_handshake on;
+    server_tokens off;
+    return 421;
+}}
+
+server {{
+{tls_listen}    server_name {hostname};
+{host_guard}    ssl_certificate /var/lib/remnacust/tls/fullchain.pem;
     ssl_certificate_key /var/lib/remnacust/tls/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
     http2 on;

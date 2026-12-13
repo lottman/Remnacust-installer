@@ -30,11 +30,11 @@ docker compose up -d --no-build --pull never
 
 ## Стабильный комплект
 
-Сверено **22 ноября 2026 года**:
+Сверено **13 декабря 2026 года**:
 
 | Компонент | Версия |
 | --- | --- |
-| [Установщик / Docker-комплект](https://github.com/lottman/Remnacust-installer/releases/tag/v1.2.201) | 1.2.201 |
+| [Установщик / Docker-комплект](https://github.com/lottman/Remnacust-installer/releases/tag/v1.2.202) | 1.2.202 |
 | [Панель / сайт подписки](https://github.com/lottman/Remnacust-panel/releases/tag/v1.1.7.156) | 1.1.7.156 |
 | [Node](https://github.com/lottman/Remnacust-node/releases/tag/v1.1.43) | 1.1.43 |
 | [Core / редактор](https://github.com/lottman/Remnacust-core/releases/tag/v1.1.24) | 1.1.24, Xray v26.11.9 |
@@ -47,7 +47,7 @@ Panel 1.1.7.156 и Node 1.1.43 поддерживают обнаружение I
 
 | Что | Минимум или ориентир |
 | --- | --- |
-| ОС установщика 1.2.201 | Ubuntu 22.04 / 24.04 / 26.04 LTS; Debian 12 / 13 |
+| ОС установщика 1.2.202 | Ubuntu 22.04 / 24.04 / 26.04 LTS; Debian 12 / 13 |
 | Архитектура | Linux amd64 или arm64 |
 | Панель с БД и кешем | От 2 CPU, 2 GiB RAM, 20 GiB диска; рекомендуется 4 CPU / 4 GiB RAM и запас под копии |
 | Нода | От 1 CPU / 1 GiB RAM с запасом под соединения и правила Xray |
@@ -154,7 +154,7 @@ sudo remnacust restore-panel --backup /opt/remnacust/backups/panel-DATE-ID
 
 [Параметры CLI](installer/README.md) · [Установка и обслуживание](docs/INSTALLER.md) · [Панель](https://github.com/lottman/Remnacust-panel) · [Нода](https://github.com/lottman/Remnacust-node) · [Core](https://github.com/lottman/Remnacust-core).
 
-Поддержка Debian 12/13 доступна с установщика 1.2.137; используется официальный Docker-репозиторий своей ОС. [Изменения текущего выпуска](docs/releases/1.2.201.md) · [Разработка и публикация](docs/PUBLISHING.md). Изменения README не запускают обновление серверов.
+Поддержка Debian 12/13 доступна с установщика 1.2.137; используется официальный Docker-репозиторий своей ОС. [Изменения текущего выпуска](docs/releases/1.2.202.md) · [Разработка и публикация](docs/PUBLISHING.md). Изменения README не запускают обновление серверов.
 
 Сохраняются лицензии и авторство компонентов. [LICENSE](LICENSE) · [NOTICE.md](NOTICE.md) · [Поддержка проекта](https://t.me/lottman).
 
