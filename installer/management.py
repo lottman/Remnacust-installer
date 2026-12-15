@@ -117,6 +117,24 @@ def update_env(text, values):
     return text
 
 
+def node_readonly_mount(mounts, source, target):
+    found = None
+    for entry in mounts:
+        if isinstance(entry, dict):
+            if entry.get('target') != target:
+                continue
+            known = (entry.get('type') == 'bind' and entry.get('source') == str(source)
+                     and entry.get('read_only') is True)
+        else:
+            if entry.partition(':')[2].partition(':')[0] != target:
+                continue
+            known = entry == f'{source}:{target}:ro'
+        if not known or found is not None:
+            raise ManagementError(f'Проверьте подключение {target} в конфигурации Nginx')
+        found = entry
+    return found
+
+
 def proxy_text(text, before, after, kind='caddy'):
     pattern = r'(?<![A-Za-z0-9_.-])' + re.escape(before) + r'(?![A-Za-z0-9_.-])'
     changed = False
@@ -330,30 +348,18 @@ def prepare(root, component, hostname, page_id=None, tls_method=None, site_mode=
         nginx = unit['after']['services'][proxy]
         if 'command' not in nginx:
             nginx['command'] = runtime.node_nginx_command()
-        mount = runtime.node_acme_mount(directory)
         mounts = nginx.setdefault('volumes', [])
         extra = directory / 'nginx-server-names.conf'
-        target = '/etc/nginx/conf.d/00-server-names.conf'
-        for entry in mounts.copy():
-            if isinstance(entry, dict):
-                if entry.get('target') != target:
-                    continue
-                known = entry.get('type') == 'bind' and entry.get('source') == str(extra) and entry.get('read_only')
-            else:
-                if entry.partition(':')[2].partition(':')[0] != target:
-                    continue
-                known = entry == f'{extra}:{target}:ro'
-            if not known or safe_file(extra).read_text() != 'server_names_hash_bucket_size 128;\n':
+        temporary = node_readonly_mount(mounts, extra, '/etc/nginx/conf.d/00-server-names.conf')
+        if temporary is not None:
+            if safe_file(extra).read_text() != 'server_names_hash_bucket_size 128;\n':
                 raise ManagementError('Проверьте дополнительную конфигурацию Nginx для server_names_hash_bucket_size')
-            mounts.remove(entry)
-        matching = [entry for entry in mounts if
-                    (entry.get('target') if isinstance(entry, dict) else entry.split(':')[1] if ':' in entry else entry) == runtime.NODE_ACME_PATH]
-        if matching and matching != [mount]:
-            raise ManagementError('У Nginx уже настроен другой каталог HTTP-01')
-        if http_redirect and not matching:
-            mounts.append(mount)
-        if previous_redirect and not http_redirect and matching:
-            mounts.remove(mount)
+            mounts.remove(temporary)
+        acme = node_readonly_mount(mounts, directory / 'acme-webroot', runtime.NODE_ACME_PATH)
+        if http_redirect and acme is None:
+            mounts.append(runtime.node_acme_mount(directory))
+        if previous_redirect and not http_redirect and acme is not None:
+            mounts.remove(acme)
     else:
         text = proxy_text(safe_file(proxy_path).read_text(), old, hostname, 'nginx' if component == 'node' else 'caddy')
     edit_file(plan, proxy_path, text)

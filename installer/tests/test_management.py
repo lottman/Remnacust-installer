@@ -156,6 +156,24 @@ class ManagementTests(unittest.TestCase):
         self.assertTrue(updated.startswith(runtime.NGINX_NAME_HASH))
         self.assertIn('return 308 https://new.example.test$request_uri;', updated)
         self.assertNotIn('edge.example.test', updated)
+        mounts = nginx['volumes']
+        normalized = {'type': 'bind', 'source': str(directory / 'acme-webroot'), 'target': runtime.NODE_ACME_PATH,
+                      'read_only': True, 'bind': {}}
+        mounts[mounts.index(runtime.node_acme_mount(directory))] = normalized
+        runtime.write(directory / 'docker-compose.yml', plan['units'][0]['after'])
+        change = runtime.load(manage.prepare(self.root, 'node', 'new.example.test'))
+        self.assertEqual(change['units'][0]['after']['services']['node-nginx']['volumes'], mounts)
+        local = runtime.load(manage.prepare(self.root, 'node', 'new.example.test', site_mode='selfsteal'))
+        self.assertNotIn(normalized, local['units'][0]['after']['services']['node-nginx']['volumes'])
+
+    def test_nginx_readonly_mount_rejects_foreign_writable_and_duplicate_entries(self):
+        source = self.root / 'acme-webroot'
+        target = runtime.NODE_ACME_PATH
+        entry = {'type': 'bind', 'source': str(source), 'target': target, 'read_only': True}
+        for entries in [[dict(entry, source='/other')], [dict(entry, read_only=False)], [dict(entry, type='volume')],
+                        [f'{source}:{target}:rw'], [entry, f'{source}:{target}:ro']]:
+            with self.subTest(entries=entries), self.assertRaises(manage.ManagementError):
+                manage.node_readonly_mount(entries, source, target)
 
     def test_first_node_standalone_domain_preserves_api_and_sets_public_site_port(self):
         directory = self.root / 'node'; directory.mkdir()

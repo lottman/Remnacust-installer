@@ -30,8 +30,8 @@
       "sha256": "dce0cb295fcfac38a5c08698078b0076b11ebfc562d00a80804ac077bb7795c5"
     },
     "management.py": {
-      "bytes": 39495,
-      "sha256": "4715b55aa1f8346bdfe761f92a665372b8a06086f6691f65bd5460369dde06bb"
+      "bytes": 39554,
+      "sha256": "a30c75a445fc502b7e2bd28d7adaf3ab75a390921c717c5f52ddde617e749575"
     },
     "marzban.py": {
       "bytes": 14142,
@@ -95,5 +95,5 @@
     }
   },
   "schema": 1,
-  "version": "1.2.205"
+  "version": "1.2.206"
 }
