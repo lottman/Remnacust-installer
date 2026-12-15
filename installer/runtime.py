@@ -838,6 +838,7 @@ def node_env(secret, number):
 
 SELFSTEAL_HTTPS_PORT = 9443
 NODE_ACME_PATH = '/var/lib/remnacust/acme-webroot'
+NGINX_NAME_HASH = 'server_names_hash_bucket_size 512;\n\n'
 
 
 def node_nginx_command():
@@ -949,7 +950,7 @@ server {{
 }}
 
 '''
-    return redirect + f'''server {{
+    return NGINX_NAME_HASH + redirect + f'''server {{
 {default_tls_listen}    ssl_protocols TLSv1.2 TLSv1.3;
     ssl_reject_handshake on;
     server_tokens off;

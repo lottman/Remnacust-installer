@@ -311,16 +311,18 @@ def prepare(root, component, hostname, page_id=None, tls_method=None, site_mode=
     proxy_path = directory / ('nginx.conf' if component == 'node' else 'Caddyfile')
     configure_node_site = component == 'node' and (unit.get('addedProxy') or site_mode is not None or
                                                    site_http_redirect or previous_redirect)
-    if configure_node_site:
-        if not unit.get('addedProxy'):
-            previous_port = state.get('nodeSitePort', 443) if state.get('nodeSiteMode') == 'standalone' else None
-            previous = safe_file(proxy_path).read_text()
-            expected = runtime.nginx_config(old, previous_port, standalone_loopback=previous_loopback,
-                                            http_redirect=previous_redirect)
-            legacy = not (previous_loopback or previous_redirect) and previous == runtime.nginx_config(
-                old, previous_port, selfsteal_tcp=False)
-            if previous != expected and not legacy:
+    if component == 'node' and not unit.get('addedProxy'):
+        previous_port = state.get('nodeSitePort', 443) if state.get('nodeSiteMode') == 'standalone' else None
+        previous = safe_file(proxy_path).read_text()
+        expected = runtime.nginx_config(old, previous_port, standalone_loopback=previous_loopback,
+                                        http_redirect=previous_redirect)
+        if previous in (expected, expected.removeprefix(runtime.NGINX_NAME_HASH)):
+            configure_node_site = True
+        elif configure_node_site:
+            legacy = runtime.nginx_config(old, previous_port, selfsteal_tcp=False)
+            if previous_loopback or previous_redirect or previous not in (legacy, legacy.removeprefix(runtime.NGINX_NAME_HASH)):
                 raise ManagementError('Конфигурация Nginx изменена вручную; смените её порты вручную или восстановите управляемый вариант')
+    if configure_node_site:
         if mode == 'selfsteal' and runtime.port(state['apiPort']) == runtime.SELFSTEAL_HTTPS_PORT:
             raise ManagementError(f'Порт {runtime.SELFSTEAL_HTTPS_PORT} зарезервирован для локального HTTPS Selfsteal. Выберите другой порт API ноды.')
         text = runtime.nginx_config(hostname, https_port if mode == 'standalone' else None,
@@ -330,6 +332,20 @@ def prepare(root, component, hostname, page_id=None, tls_method=None, site_mode=
             nginx['command'] = runtime.node_nginx_command()
         mount = runtime.node_acme_mount(directory)
         mounts = nginx.setdefault('volumes', [])
+        extra = directory / 'nginx-server-names.conf'
+        target = '/etc/nginx/conf.d/00-server-names.conf'
+        for entry in mounts.copy():
+            if isinstance(entry, dict):
+                if entry.get('target') != target:
+                    continue
+                known = entry.get('type') == 'bind' and entry.get('source') == str(extra) and entry.get('read_only')
+            else:
+                if entry.partition(':')[2].partition(':')[0] != target:
+                    continue
+                known = entry == f'{extra}:{target}:ro'
+            if not known or safe_file(extra).read_text() != 'server_names_hash_bucket_size 128;\n':
+                raise ManagementError('Проверьте дополнительную конфигурацию Nginx для server_names_hash_bucket_size')
+            mounts.remove(entry)
         matching = [entry for entry in mounts if
                     (entry.get('target') if isinstance(entry, dict) else entry.split(':')[1] if ':' in entry else entry) == runtime.NODE_ACME_PATH]
         if matching and matching != [mount]:

@@ -16,6 +16,44 @@ import subscription_pages as pages
 
 
 class ManagementTests(unittest.TestCase):
+    def test_long_node_names_in_all_site_modes(self):
+        hostname = '.'.join(['a' * 63] * 3 + ['b' * 61])
+        for port, loopback, redirect in [(None, False, False), (4433, False, False), (443, True, True)]:
+            with self.subTest(port=port):
+                text = runtime.nginx_config(hostname, port, standalone_loopback=loopback, http_redirect=redirect)
+                self.assertTrue(text.startswith('server_names_hash_bucket_size 512;\n'))
+                self.assertEqual(text.count('server_names_hash_bucket_size'), 1)
+                self.assertIn(f'server_name {hostname};', text)
+        with self.assertRaises(ValueError):
+            runtime.nginx_config(hostname + 'z')
+
+    def test_pre_hash_site_can_change_domain_with_or_without_temporary_mount(self):
+        directory = self.root / 'node'; directory.mkdir()
+        old = 'edge.example.test'
+        new = 'a' * 55 + '.example.test'
+        config, state = runtime.fresh('node', directory, 'nodefixture', 'node:fixture', node_domain=old)
+        runtime.write(self.root / 'registry/node.json', state)
+        path = directory / 'nginx.conf'
+        runtime.write(path, runtime.nginx_config(old).removeprefix('server_names_hash_bucket_size 512;\n\n'))
+        extra = directory / 'nginx-server-names.conf'
+        mount = f'{extra}:/etc/nginx/conf.d/00-server-names.conf:ro'
+        mounts = config['services']['node-nginx']['volumes']
+        normalized = {'type': 'bind', 'source': str(extra), 'target': '/etc/nginx/conf.d/00-server-names.conf',
+                      'read_only': True, 'bind': {}}
+        for mounted in (None, mount, normalized):
+            if mounted:
+                runtime.write(extra, 'server_names_hash_bucket_size 128;\n')
+                mounts.append(mounted)
+            runtime.write(directory / 'docker-compose.yml', config)
+            plan = runtime.load(manage.prepare(self.root, 'node', new))
+            self.assertEqual(plan['files'][str(path)]['after'], runtime.nginx_config(new))
+            if mounted:
+                mounts.pop()
+            self.assertEqual(mounts, plan['units'][0]['after']['services']['node-nginx']['volumes'])
+        runtime.write(extra, 'server_names_hash_bucket_size 128;\nserver_tokens off;\n')
+        with self.assertRaises(manage.ManagementError):
+            manage.prepare(self.root, 'node', new, site_mode='selfsteal')
+
     def test_standalone_website_listens_on_selected_port_without_proxy_protocol(self):
         config = runtime.nginx_config('edge.example.test', 4433)
         self.assertIn('listen 0.0.0.0:4433 ssl;', config)
@@ -108,13 +146,14 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(plan['siteFirewall'], {'before': 0, 'after': 443, 'httpBefore': False, 'httpAfter': True})
         text = plan['files'][str(directory / 'nginx.conf')]['after']
         self.assertIn('return 308 https://edge.example.test$request_uri;', text)
-        self.assertTrue(text.startswith('server {\n    listen 0.0.0.0:80 default_server;'))
+        self.assertTrue(text.startswith('server_names_hash_bucket_size 512;\n\nserver {\n    listen 0.0.0.0:80 default_server;'))
         state = plan['records'][str(record)]
         runtime.write(record, state)
         runtime.write(directory / 'docker-compose.yml', plan['units'][0]['after'])
-        runtime.write(directory / 'nginx.conf', text)
+        runtime.write(directory / 'nginx.conf', text.removeprefix(runtime.NGINX_NAME_HASH))
         change = runtime.load(manage.prepare(self.root, 'node', 'new.example.test'))
         updated = change['files'][str(directory / 'nginx.conf')]['after']
+        self.assertTrue(updated.startswith(runtime.NGINX_NAME_HASH))
         self.assertIn('return 308 https://new.example.test$request_uri;', updated)
         self.assertNotIn('edge.example.test', updated)
 
