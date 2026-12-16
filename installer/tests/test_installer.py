@@ -339,6 +339,11 @@ class RuntimeTests(unittest.TestCase):
                     line = line.strip()
                     if line.startswith('docker pull ') and '$' not in line:
                         images.update(shlex.split(line)[2:])
+                images.update(
+                    image.removeprefix('mirror.gcr.io/').removeprefix('library/')
+                    for image in tuple(images)
+                    if image.startswith('mirror.gcr.io/') and '@sha256:' in image
+                )
                 self.assertLessEqual(required, images)
 
     def test_changed_secrets_ports_mounts_are_rejected(self):
