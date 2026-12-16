@@ -264,7 +264,7 @@ jobs:
       - name: Verify panel and subscription page gateway together
         env:
           REMNACUST_TEST_POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17.12-alpine3.24@sha256:34261f594522cf41dfcb76aefd42b9d201098b0e6b23c9c68733f169e4218b6f
-          REMNACUST_TEST_VALKEY_IMAGE: valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+          REMNACUST_TEST_VALKEY_IMAGE: mirror.gcr.io/valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
         run: |
           version=$(python3 -c 'import json;print(json.load(open("source/images.json"))["components"]["panel"]["version"])')
           panel="ghcr.io/lottman/remnacust-panel:$version-$RELEASE_TAG-amd64"
