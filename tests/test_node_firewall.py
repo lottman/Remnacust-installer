@@ -105,6 +105,15 @@ class NarrowActions(unittest.TestCase):
         self.assertEqual(self.output.getvalue(), '')
         self.assertFalse((self.root / 'lock').exists())
 
+    def test_only_managed_certbot_versions_are_detached(self):
+        for version in ('5.11.0', '5.12.0', 'unknown'):
+            with self.subTest(version=version):
+                self.certbot = str(self.owner / 'tools' / ('certbot-' + version) / 'bin/certbot')
+                tokens = self.renewal()
+                guard.detach_renewal(str(self.owner), self.project)
+                expected = tokens if version == 'unknown' else tokens[6:-4]
+                self.assertEqual(shlex.split(self.script.read_text().splitlines()[2][5:]), expected)
+
     def test_kept_tls_renewal_detaches_wrapper_and_exact_hooks_preserving_args(self):
         tokens = self.renewal()
         data = self.acme / 'certificate config' / 'live' / 'leaf.pem'

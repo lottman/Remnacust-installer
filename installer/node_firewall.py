@@ -328,16 +328,23 @@ def detach_renewal(owner_root, project):
     except ValueError:
         print(preserved)
         return
-    certbot = str(owner / 'tools/certbot/bin/certbot')
-    if tokens[:2] == [certbot, 'renew']:
+    managed = {
+        str(owner / 'tools' / name / 'bin/certbot')
+        for name in ('certbot', 'certbot-5.11.0', 'certbot-5.12.0')
+    }
+    if len(tokens) >= 2 and tokens[0] in managed and tokens[1] == 'renew':
         return
-    prefix = ['/usr/bin/python3', '-I', str(acme / 'ufw_guard.py'), '--root', str(owner), '--', certbot, 'renew']
-    if tokens[:len(prefix)] != prefix:
+    wrapper = ['/usr/bin/python3', '-I', str(acme / 'ufw_guard.py'), '--root', str(owner), '--']
+    if tokens[:len(wrapper)] != wrapper or len(tokens) < len(wrapper) + 2:
+        print(preserved)
+        return
+    certbot, action = tokens[len(wrapper):len(wrapper) + 2]
+    if certbot not in managed or action != 'renew':
         print(preserved)
         return
     hooks = {'--pre-hook': str(acme / 'acme-open.sh'), '--post-hook': str(acme / 'acme-close.sh')}
     remaining = [certbot, 'renew']
-    index = len(prefix)
+    index = len(wrapper) + 2
     while index < len(tokens):
         if tokens[index] in hooks and index + 1 < len(tokens) and tokens[index + 1] == hooks[tokens[index]]:
             index += 2

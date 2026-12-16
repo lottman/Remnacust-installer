@@ -1,5 +1,7 @@
 # Установка и обслуживание
 
+При выпуске сертификата через ACME установщик готовит отдельное окружение Certbot 5.12.0 для Python 3.11 и новее или 5.11.0 для Python 3.10. Он проверяет SHA-256 пакетов pip и setuptools при их установке, совместимость зависимостей, версию Certbot и доступность плагинов Cloudflare и Gcore до запроса сертификата. Старые задания продления сохраняют прежний путь до перенастройки. Автоматический HTTPS Caddy и собственные сертификаты не требуют установки Certbot.
+
 Новый скрипт использует проверенные помощники своей версии независимо от выбранной версии приложения. [Встроенный комплект, работа без сети и обновление поверх старой установки](INSTALLER-HELPERS.md). Публичный Install.sh включает этот комплект.
 
 ## Обнаружение адресов ноды в комплекте 1.2.176
@@ -40,7 +42,7 @@ Page 1.1.7.128 принимает публичные geofile-ссылки от �
 curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/lottman/Remnacust-installer/releases/latest/download/installer.sh -o installer.sh && sudo bash installer.sh
 ```
 
-[Скачать installer.sh](https://github.com/lottman/Remnacust-installer/releases/latest/download/installer.sh). Стабильный установщик **1.2.207** поддерживает Ubuntu 22.04/24.04/26.04 LTS и Debian 12/13, amd64/arm64. Описанная ниже OS-матрица проверяет userspace; её границы перечислены отдельно. Неподдерживаемая ОС отклоняется до установки и изменения системных пакетов.
+[Скачать installer.sh](https://github.com/lottman/Remnacust-installer/releases/latest/download/installer.sh). Стабильный установщик **1.2.208** поддерживает Ubuntu 22.04/24.04/26.04 LTS и Debian 12/13, amd64/arm64. Описанная ниже OS-матрица проверяет userspace; её границы перечислены отдельно. Неподдерживаемая ОС отклоняется до установки и изменения системных пакетов.
 
 Docker устанавливается из официального репозитория своего дистрибутива: `ubuntu` с `jammy`, `noble` или `resolute`; `debian` с `bookworm` или `trixie`. Уже установленный Docker сохраняется. [Ubuntu](https://docs.docker.com/engine/install/ubuntu/), [Debian](https://docs.docker.com/engine/install/debian/).
 

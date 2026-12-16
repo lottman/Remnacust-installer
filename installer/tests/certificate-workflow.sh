@@ -5,13 +5,18 @@ fixture=$(mktemp -d -t remnacust-certificate-workflow.XXXXXXXX)
 trap '[[ $fixture == /tmp/remnacust-certificate-workflow.* ]] && rm -rf -- "$fixture"' EXIT
 source "$installer/installer.sh"
 ROOT="$fixture/root"; WORK="$fixture/work"; LOG="$fixture/log"; HELPER="$installer/runtime.py"
-mkdir -p "$WORK" "$ROOT/tools/certbot/bin"
+FIXTURE_CERTBOT_VERSION=$(certbot_version)
+export FIXTURE_CERTBOT_VERSION
+package_step() { return 1; }
+tool="$ROOT/tools/certbot-$FIXTURE_CERTBOT_VERSION/bin/certbot"
+mkdir -p "$WORK" "$(dirname "$tool")"
 export FIXTURE=$fixture
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$fixture/key" -out "$fixture/cert" -days 3 -subj /CN=node.example.com -addext subjectAltName=DNS:node.example.com >/dev/null 2>&1
-cat > "$ROOT/tools/certbot/bin/certbot" <<'MOCK'
+cat > "$tool" <<'MOCK'
 #!/usr/bin/env bash
 set -eu
-[[ $1 != plugins ]] || { printf 'dns-gcore\n'; exit; }
+[[ $1 != --version ]] || { printf 'certbot %s\n' "$FIXTURE_CERTBOT_VERSION"; exit "${VERSION_STATUS:-0}"; }
+[[ $1 != plugins ]] || { printf '* dns-gcore\n'; if [[ -z ${MISSING_CLOUDFLARE:-} ]]; then printf '* dns-cloudflare\n'; fi; exit; }
 printf '%s\n' "$*" >> "$FIXTURE/certbot-calls"
 config='';domain=''
 while (($#)); do
@@ -22,7 +27,20 @@ mkdir -p "$config/live/$domain"
 cp "$FIXTURE/cert" "$config/live/$domain/fullchain.pem"
 cp "$FIXTURE/key" "$config/live/$domain/privkey.pem"
 MOCK
-chmod +x "$ROOT/tools/certbot/bin/certbot"
+chmod +x "$tool"
+ACME_ROOT="$fixture/check"
+certbot_ready "$tool" "$FIXTURE_CERTBOT_VERSION"
+if certbot_ready "$tool" 5.8.0 || MISSING_CLOUDFLARE=1 certbot_ready "$tool" "$FIXTURE_CERTBOT_VERSION" || VERSION_STATUS=1 certbot_ready "$tool" "$FIXTURE_CERTBOT_VERSION"; then exit 1; fi
+(
+    CERTBOT="$ROOT/tools/certbot/bin/certbot"
+    previous=$CERTBOT
+    package_step() { return 0; }
+    step() { [[ $1 == 'Среда Certbot' ]] || return 42; }
+    status=0
+    MISSING_CLOUDFLARE=1 prepare_certbot || status=$?
+    [[ $status == 42 && $CERTBOT == "$previous" ]]
+)
+ACME_ROOT=''
 python3() {
  if [[ ${1:-} == -I && ${2:-} == */ufw_guard.py ]]; then
   printf '%s\n' "$*" >> "$fixture/ufw-guard-calls"
@@ -100,7 +118,7 @@ printf 'PASS panel renewal ignores another lineage and reloads only its Caddy\n'
 
 # Generate the real renewal command with mocked system-level operations.
 COMPONENT=node; NODE_DOMAIN=node.example.com; TLS_METHOD=http; PANEL_IP=192.0.2.1
-PROJECT=fixture-http; ACME_ROOT="$ROOT/acme/$PROJECT"; CERTBOT="$ROOT/tools/certbot/bin/certbot"
+PROJECT=fixture-http; ACME_ROOT="$ROOT/acme/$PROJECT"; CERTBOT="$tool"
 DEPLOY="$fixture/deploy"; STATE="$fixture/state.json"; mkdir -p "$DEPLOY" "$ROOT/registry"
 managed_subscription_options() { :; }
 tls_helper() { :; }

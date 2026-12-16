@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 umask 077
 export PYTHONDONTWRITEBYTECODE=1
-HELPER_BUNDLE_SHA256='f8f84f228608846860306555e3b44e4b96494fc8efb84f7c30eeeb631801bca5'
+HELPER_BUNDLE_SHA256='b52cdc6a916fb42631ceadac47c1f796ba2248f16c42206179d388393286b391'
 ENTRY_SCRIPT_PATH="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/${BASH_SOURCE[0]##*/}"
 HELPER_ROOT='' HELPER_ENTRY='' INSTALLED_HELPER_ROOT=''
 
@@ -2884,6 +2884,39 @@ https_diagnostics() {
     if [[ " ${EXTRAS[*]} " == *' caddy '* ]]; then compose logs --tail 30 --no-color caddy >> "$LOG" 2>&1 || true; fi
     printf '  Запущенная панель и данные сохранены. После исправления: sudo bash installer.sh check-panel\n  Журнал, включая Caddy: %s\n' "$LOG" >&2
 }
+certbot_version() {
+    python3 -I -c 'import sys; print("5.12.0" if sys.version_info >= (3, 11) else "5.11.0")'
+}
+certbot_ready() {
+    local binary=$1 version=$2 plugins actual
+    [[ -x $binary ]] || return 1
+    actual=$("$binary" --version 2>/dev/null) || return 1
+    [[ $actual == "certbot $version" ]] || return 1
+    plugins=$("$binary" plugins --authenticators --config-dir "$ACME_ROOT/config" --work-dir "$ACME_ROOT/work" --logs-dir "$ACME_ROOT/logs" 2>/dev/null) || return 1
+    grep -Fxq '* dns-gcore' <<< "$plugins" && grep -Fxq '* dns-cloudflare' <<< "$plugins"
+}
+install_certbot_tools() {
+    "$1" -I -m pip install --disable-pip-version-check --only-binary=:all: --no-deps --require-hashes -r /dev/stdin <<'TOOLS'
+pip==26.3.1 --hash=sha256:5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb
+setuptools==84.2.1 ; python_version < "3.12" --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2
+TOOLS
+}
+prepare_certbot() {
+    local version environment
+    version=$(certbot_version) || return 1
+    environment="$ROOT/tools/certbot-$version"
+    if ! certbot_ready "$environment/bin/certbot" "$version"; then
+        package_step 'Пакеты для ACME' update -o APT::Update::Error-Mode=any || return $?
+        package_step 'Python venv и OpenSSL' install python3-venv openssl || return $?
+        step 'Среда Certbot' python3 -m venv "$environment" || return $?
+        step 'Инструменты установки Certbot' install_certbot_tools "$environment/bin/python" || return $?
+        step 'Certbot и DNS-плагины' "$environment/bin/python" -I -m pip install --disable-pip-version-check --only-binary=:all: \
+            "acme==$version" "certbot==$version" "certbot-dns-cloudflare==$version" certbot-dns-gcore==0.1.8 || return $?
+        step 'Проверка зависимостей Certbot' "$environment/bin/python" -I -m pip check || return $?
+        step 'Проверка Certbot и DNS-плагинов' certbot_ready "$environment/bin/certbot" "$version" || return $?
+    fi
+    CERTBOT="$environment/bin/certbot"
+}
 obtain_certificate() {
     local domain=${NODE_DOMAIN:-$DOMAIN} lineage
     local -a domains=(--domain "$domain") hosts=(); local subscriptions host
@@ -2898,13 +2931,7 @@ obtain_certificate() {
     [[ -n $TLS_METHOD && $TLS_METHOD != auto && $TLS_METHOD != existing ]] || return 0
         ACME_ROOT="$ROOT/acme/${PROJECT:-remnacust-$COMPONENT}"
         install -d -m 0700 "$ACME_ROOT"
-        CERTBOT="$ROOT/tools/certbot/bin/certbot"
-        if [[ ! -x $CERTBOT ]] || ! "$CERTBOT" plugins --authenticators --config-dir "$ACME_ROOT/config" --work-dir "$ACME_ROOT/work" --logs-dir "$ACME_ROOT/logs" 2>/dev/null | grep -q dns-gcore; then
-            package_step 'Пакеты для ACME' update -o APT::Update::Error-Mode=any || return $?
-            package_step 'Python venv и OpenSSL' install python3-venv openssl || return $?
-            [[ -x $ROOT/tools/certbot/bin/python ]] || step 'Среда Certbot' python3 -m venv "$ROOT/tools/certbot"
-            step 'Certbot и DNS-плагины' "$ROOT/tools/certbot/bin/pip" install --disable-pip-version-check --only-binary=:all: certbot==5.8.0 certbot-dns-cloudflare==5.8.0 certbot-dns-gcore==0.1.8
-        fi
+        prepare_certbot || return $?
         local -a auth=(--standalone)
         if [[ $TLS_METHOD == cloudflare || $TLS_METHOD == gcore ]]; then
             tls_helper credentials --method "$TLS_METHOD" --source "$DNS_CREDENTIALS" --target "$ACME_ROOT/dns.ini"
@@ -2952,9 +2979,17 @@ schedule_certificate_renewal() {
     local domain=${NODE_DOMAIN:-$DOMAIN} hook service renew_cli
     [[ $TLS_METHOD != auto ]] || return 0
     ACME_ROOT=${ACME_ROOT:-$ROOT/acme/$PROJECT}
-    CERTBOT=${CERTBOT:-$ROOT/tools/certbot/bin/certbot}
     install -d -m 0700 "$ACME_ROOT"
     if [[ $TLS_METHOD != existing ]]; then
+        if [[ -z $CERTBOT ]]; then
+            local version
+            version=$(certbot_version) || return 1
+            CERTBOT="$ROOT/tools/certbot-$version/bin/certbot"
+            if ! certbot_ready "$CERTBOT" "$version"; then
+                CERTBOT="$ROOT/tools/certbot/bin/certbot"
+                [[ -x $CERTBOT ]] || return 1
+            fi
+        fi
         hook="$ACME_ROOT/deploy-hook.sh"; renew_cli="$ACME_ROOT/renew.sh"
         printf '#!/usr/bin/env bash\nset -eu\nexport REMNACUST_ROOT=%q\nexec /usr/local/bin/remnacust renew-%s-certificate --yes\n' "$ROOT" "$COMPONENT" > "$hook"
         local -a renewal_hooks=() renewal_auth=()
