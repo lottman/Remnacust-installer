@@ -1,13 +1,13 @@
 {
   "panel": {
     "repository": "lottman/Remnacust-panel",
-    "commit": "1c42fae3aec75fc830f96ed7f09ff6d90a2fccf1",
-    "version": "1.1.7.156"
+    "commit": "8fde0f906161088634da7c9dade1c72e94bb9ccc",
+    "version": "1.1.7.157"
   },
   "node": {
     "repository": "lottman/Remnacust-node",
-    "commit": "d4d64fc016a90a598a1785d36aa86bed4586c56f",
-    "version": "1.1.43"
+    "commit": "335bb0b367c0852cb04bb9bdf0888dadc921e443",
+    "version": "1.1.44"
   },
   "core": {
     "repository": "lottman/Remnacust-core",
