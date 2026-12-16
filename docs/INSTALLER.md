@@ -42,7 +42,7 @@ Page 1.1.7.128 принимает публичные geofile-ссылки от �
 curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/lottman/Remnacust-installer/releases/latest/download/installer.sh -o installer.sh && sudo bash installer.sh
 ```
 
-[Скачать installer.sh](https://github.com/lottman/Remnacust-installer/releases/latest/download/installer.sh). Стабильный установщик **1.2.209** поддерживает Ubuntu 22.04/24.04/26.04 LTS и Debian 12/13, amd64/arm64. Описанная ниже OS-матрица проверяет userspace; её границы перечислены отдельно. Неподдерживаемая ОС отклоняется до установки и изменения системных пакетов.
+[Скачать installer.sh](https://github.com/lottman/Remnacust-installer/releases/latest/download/installer.sh). Стабильный установщик **1.2.210** поддерживает Ubuntu 22.04/24.04/26.04 LTS и Debian 12/13, amd64/arm64. Описанная ниже OS-матрица проверяет userspace; её границы перечислены отдельно. Неподдерживаемая ОС отклоняется до установки и изменения системных пакетов.
 
 Docker устанавливается из официального репозитория своего дистрибутива: `ubuntu` с `jammy`, `noble` или `resolute`; `debian` с `bookworm` или `trixie`. Уже установленный Docker сохраняется. [Ubuntu](https://docs.docker.com/engine/install/ubuntu/), [Debian](https://docs.docker.com/engine/install/debian/).
 

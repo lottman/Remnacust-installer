@@ -2,9 +2,9 @@
 
 [Русский](README.md) · [English](README.en.md) · [فارسی](README.fa.md) · [简体中文](README.zh.md)
 
-Stable bundle: Installer **1.2.209**, Panel/website **1.1.7.159**, Node **1.1.45**, Core **1.1.25** / Xray v26.11.9. [Requirements and quick start](../README.en.md).
+Stable bundle: Installer **1.2.210**, Panel/website **1.1.7.160**, Node **1.1.45**, Core **1.1.25** / Xray v26.11.9. [Requirements and quick start](../README.en.md).
 
-Installer 1.2.209 supports Ubuntu 22.04/24.04/26.04 LTS and Debian 12/13, amd64/arm64. Docker is installed from the official repository for the host OS. Installer prompts currently use Russian. Run `sudo remnacust --help` for the complete command list.
+Installer 1.2.210 supports Ubuntu 22.04/24.04/26.04 LTS and Debian 12/13, amd64/arm64. Docker is installed from the official repository for the host OS. Installer prompts currently use Russian. Run `sudo remnacust --help` for the complete command list.
 
 ## Install ready components
 
