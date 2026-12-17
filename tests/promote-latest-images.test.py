@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
 import unittest
@@ -34,6 +35,18 @@ class LatestImagesTests(unittest.TestCase):
             with patch.object(promote, 'request', return_value=(json.dumps(release).encode(), {})):
                 with self.assertRaises(ValueError):
                     promote.assert_latest('v1.2.163')
+
+    def test_latest_check_uses_workflow_token_when_present(self):
+        release = {'tag_name': 'v1.2.163', 'draft': False, 'prerelease': False}
+        with patch.object(promote, 'request', return_value=(json.dumps(release).encode(), {})) as request:
+            with patch.dict(os.environ, {'GH_TOKEN': 'fixture-token'}):
+                promote.assert_latest('v1.2.163')
+            url, headers = request.call_args.args
+            self.assertEqual(url, 'https://api.github.com/repos/lottman/Remnacust-installer/releases/latest')
+            self.assertEqual(headers['Authorization'], 'Bearer fixture-token')
+            with patch.dict(os.environ, {'GH_TOKEN': ''}):
+                promote.assert_latest('v1.2.163')
+            self.assertNotIn('Authorization', request.call_args.args[1])
 
     def test_all_components_are_verified_before_the_first_write_and_dry_run_never_writes(self):
         calls = []

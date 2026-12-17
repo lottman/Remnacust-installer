@@ -32,8 +32,12 @@ def request(url, headers=None, body=None, method='GET'):
 
 
 def assert_latest(tag):
+    headers = {'User-Agent': 'Remnacust-image-promotion', 'Cache-Control': 'no-cache'}
+    secret = os.environ.get('GH_TOKEN')
+    if secret:
+        headers['Authorization'] = 'Bearer ' + secret
     raw, _ = request('https://api.github.com/repos/lottman/Remnacust-installer/releases/latest',
-                     {'User-Agent': 'Remnacust-image-promotion', 'Cache-Control': 'no-cache'})
+                     headers)
     release = json.loads(raw)
     if release.get('tag_name') != tag or release.get('draft') is not False or release.get('prerelease') is not False:
         raise ValueError('Only the latest published stable release can update latest images')
@@ -129,4 +133,5 @@ if __name__ == '__main__':
     try:
         main()
     except urllib.error.HTTPError as error:
-        raise SystemExit('Registry operation failed: HTTP ' + str(error.code)) from None
+        hostname = urllib.parse.urlsplit(error.url).hostname
+        raise SystemExit(f'{hostname} request failed: HTTP {error.code}') from None

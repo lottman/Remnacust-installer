@@ -45,10 +45,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
           ref: ${{ inputs.tag || github.event.release.tag_name }}
+          path: release-source
+          persist-credentials: false
       - name: Promote verified stable images to latest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
           EXPECTED_TAG: ${{ inputs.tag || github.event.release.tag_name }}
-        run: python3 -B scripts/promote-latest-images.py --tag "$EXPECTED_TAG" --apply
+        run: python3 -B scripts/promote-latest-images.py --tag "$EXPECTED_TAG" --sources release-source/component-sources.json --apply
