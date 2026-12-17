@@ -60,6 +60,42 @@ class RuntimeTests(unittest.TestCase):
         after['HostConfig']['CapAdd'].append('SYS_ADMIN')
         with self.assertRaises(runtime.ConfigurationError): runtime.compare_environment(before, after, allow_net_admin=True)
 
+    def test_domain_saved_by_panel_is_accepted_on_upgrade_but_other_drift_is_blocked(self):
+        labels = {'com.docker.compose.project': 'legacy', 'com.docker.compose.service': 'api'}
+        before = {'Config': {'Env': ['SUB_PUBLIC_DOMAIN=old.example.com', 'APP_SECRET=kept',
+                                     'DATABASE_URL=postgresql://original'], 'Labels': labels}}
+        after = copy.deepcopy(before)
+        after['Config']['Env'][0] = 'SUB_PUBLIC_DOMAIN=new.example.com'
+        config = {'services': {'api': {'environment': runtime.environment(after)}}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            state = {'component': 'panel', 'project': 'legacy', 'applications': ['api'],
+                     'mainService': 'api', 'directory': str(root)}
+            runtime.write(root / '.env', 'SUB_PUBLIC_DOMAIN=new.example.com\n')
+            runtime.check_runtime_environment(config, [before], state)
+            for name, value in [('SUB_PUBLIC_DOMAIN', 'other.example.com'), ('APP_SECRET', 'different')]:
+                drift = copy.deepcopy(config)
+                drift['services']['api']['environment'][name] = value
+                with self.assertRaisesRegex(runtime.ConfigurationError, name):
+                    runtime.check_runtime_environment(drift, [before], state)
+            for name, contents in [('state.json', state), ('compose.json', config),
+                                   ('before.json', [before]), ('after.json', [after])]:
+                runtime.write(root / name, contents)
+            command = [sys.executable, runtime.__file__, 'compare', '--source', str(root / 'before.json'),
+                       '--inspect', str(root / 'after.json'), '--state', str(root / 'state.json'),
+                       '--environment-source', str(root / 'compose.json')]
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            after['Config']['Env'][0] = 'SUB_PUBLIC_DOMAIN=other.example.com'
+            runtime.write(root / 'after.json', [after])
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('SUB_PUBLIC_DOMAIN', result.stderr)
+            self.assertNotIn('other.example.com', result.stderr)
+            runtime.write(root / '.env', 'SUB_PUBLIC_DOMAIN=http://new.example.com\n')
+            with self.assertRaisesRegex(runtime.ConfigurationError, 'SUB_PUBLIC_DOMAIN'):
+                runtime.check_runtime_environment(config, [before], state)
+
     def test_node_upgrade_preserves_list_environment_without_resolving_values(self):
         old = {'services': {'remnanode': {'image': 'remnacust-node:1.1.1',
             'environment': ['SECRET_KEY=original==', 'NODE_PORT=72', 'TOKEN=${KEEP_LITERAL}', 'FROM_HOST', 'EMPTY=', 'TOKEN=last=value'],

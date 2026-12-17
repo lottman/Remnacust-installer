@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 umask 077
 export PYTHONDONTWRITEBYTECODE=1
-HELPER_BUNDLE_SHA256='53d1cbcd53282f2455ff5df23504e81c0739af5a65a6e141750c9f88f02b4e09'
+HELPER_BUNDLE_SHA256='8682904d5e33a9e9e1a2b69f2247760f6a3da3e6c7dc9e9cfcd1cb4c1310d391'
 ENTRY_SCRIPT_PATH="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/${BASH_SOURCE[0]##*/}"
 HELPER_ROOT='' HELPER_ENTRY='' INSTALLED_HELPER_ROOT=''
 
@@ -3595,6 +3595,7 @@ PY
         docker inspect "$(compose ps --all --quiet "$(get mainService)")" > "$WORK/container.after.json"
         local -a compare_options=()
         if [[ $COMPONENT == node ]] && $NODE_NET_ADMIN_ADDED; then compare_options=(--key net-admin-added); fi
+        if [[ $COMPONENT == panel ]]; then compare_options=(--state "$STATE" --environment-source "$WORK/compose.environment.json"); fi
         helper compare --source "$WORK/container.before.json" --inspect "$WORK/container.after.json" "${compare_options[@]}"
         if [[ $COMPONENT == panel ]]; then step 'Проверка сохранности данных' verify_database; fi
     fi

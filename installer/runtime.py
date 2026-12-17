@@ -1238,8 +1238,21 @@ def protected_environment_key(key):
     return key.startswith(('APP_', 'JWT_', 'POSTGRES_', 'REDIS_', 'HWID_', 'METRICS_', 'WEBHOOK_')) or key in {'DATABASE_URL', 'DIRECT_URL', 'FRONT_END_DOMAIN', 'SUB_PUBLIC_DOMAIN', 'SECRET_KEY', 'NODE_PORT', 'INSTANCE_TYPE'}
 
 
+def saved_subscription_domain(state):
+    if state.get('component') != 'panel' or not state.get('directory'):
+        return None
+    from subscription_domain import env_value, normalize, read
+
+    try:
+        value = env_value(read(Path(state['directory']) / '.env', optional=True))
+        return normalize(value) if value else None
+    except (OSError, ValueError):
+        return None
+
+
 def check_runtime_environment(config, containers, state):
     applications = set(state['applications'])
+    subscription_domain = saved_subscription_domain(state)
     for container in containers:
         labels = container.get('Config', {}).get('Labels') or {}
         name = labels.get('com.docker.compose.service')
@@ -1250,13 +1263,20 @@ def check_runtime_environment(config, containers, state):
         required = {'APP_SECRET', 'DATABASE_URL'} if state['component'] == 'panel' else {'SECRET_KEY'}
         for key, value in current.items():
             if protected_environment_key(key) and (key in candidate or key in required) and value != candidate.get(key):
+                if (key == 'SUB_PUBLIC_DOMAIN' and name != 'remnawave-subscription-page'
+                        and subscription_domain and candidate.get(key) == subscription_domain):
+                    continue
                 fail('Compose изменяет параметр приложения ' + name + ': ' + key)
 
 
-def compare_environment(before, after, allow_net_admin=False):
+def compare_environment(before, after, allow_net_admin=False, expected_subscription_domain=None):
     old, new = environment(before), environment(after)
+    if expected_subscription_domain is not None and new.get('SUB_PUBLIC_DOMAIN') != expected_subscription_domain:
+        fail('Изменился параметр приложения: SUB_PUBLIC_DOMAIN')
     for key in old:
         if protected_environment_key(key):
+            if key == 'SUB_PUBLIC_DOMAIN' and expected_subscription_domain is not None:
+                continue
             if old[key] != new.get(key):
                 fail('Изменился параметр приложения: ' + key)
     mounts = lambda c: sorted([(m.get('Type'), m.get('Source'), m.get('Destination'), m.get('RW')) for m in c.get('Mounts', [])])
@@ -1680,7 +1700,16 @@ def main():
         state['composeEntryPoint'] = str(Path(args.target).resolve())
         write(args.target, config); write(args.state, state)
     elif args.operation == 'compare':
-        compare_environment(inspect_one(args.source), inspect_one(args.inspect), args.key == 'net-admin-added')
+        expected_subscription_domain = None
+        if args.state and args.environment_source:
+            state = load(args.state)
+            saved = saved_subscription_domain(state)
+            if saved is not None:
+                app = load(args.environment_source)['services'][state['mainService']]
+                if compose_environment(app.get('environment')).get('SUB_PUBLIC_DOMAIN') == saved:
+                    expected_subscription_domain = saved
+        compare_environment(inspect_one(args.source), inspect_one(args.inspect), args.key == 'net-admin-added',
+                            expected_subscription_domain)
         print('Секреты, порты и тома приложения сохранены')
     elif args.operation == 'validate':
         if args.domain: domain(args.domain)
