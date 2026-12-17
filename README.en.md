@@ -34,20 +34,20 @@ Checked on **December 13, 2026**:
 
 | Component | Version |
 | --- | --- |
-| [Installer / Docker bundle](https://github.com/lottman/Remnacust-installer/releases/tag/v1.2.216) | 1.2.216 |
-| [Panel / subscription website](https://github.com/lottman/Remnacust-panel/releases/tag/v1.1.7.166) | 1.1.7.166 |
+| [Installer / Docker bundle](https://github.com/lottman/Remnacust-installer/releases/tag/v1.2.217) | 1.2.217 |
+| [Panel / subscription website](https://github.com/lottman/Remnacust-panel/releases/tag/v1.1.7.167) | 1.1.7.167 |
 | [Node](https://github.com/lottman/Remnacust-node/releases/tag/v1.1.45) | 1.1.45 |
 | [Core / editor](https://github.com/lottman/Remnacust-core/releases/tag/v1.1.25) | 1.1.25, Xray v26.11.9 |
 
 The installer version is not the panel version. Updating one component does not automatically replace the others. Pinned sources: [component-sources.json](component-sources.json). A README update does not create a new application release.
 
-Panel 1.1.7.166 and Node 1.1.45 support node IPv4 and IPv6 discovery. A successful complete check every 30 minutes or an explicit rescan adds new addresses and removes previously discovered IPs missing from the node's response. Manual IPs never confirmed by the node, including NAT addresses, and DNS names remain; disabled flags and priority of retained addresses are preserved. Update the panel and node separately. [Managing the address list](installer/README.en.md#discovered-node-ip-addresses).
+Panel 1.1.7.167 and Node 1.1.45 support node IPv4 and IPv6 discovery. A successful complete check every 30 minutes or an explicit rescan adds new addresses and removes previously discovered IPs missing from the node's response. Manual IPs never confirmed by the node, including NAT addresses, and DNS names remain; disabled flags and priority of retained addresses are preserved. Update the panel and node separately. [Managing the address list](installer/README.en.md#discovered-node-ip-addresses).
 
 ## Requirements
 
 | Item | Minimum or planning allocation |
 | --- | --- |
-| Installer 1.2.216 OS | Ubuntu 22.04 / 24.04 / 26.04 LTS; Debian 12 / 13 |
+| Installer 1.2.217 OS | Ubuntu 22.04 / 24.04 / 26.04 LTS; Debian 12 / 13 |
 | Architecture | Linux amd64 or arm64 |
 | Panel with database/cache | At least 2 CPU, 2 GiB RAM and 20 GiB storage; 4 CPU / 4 GiB recommended, plus backup headroom |
 | Node | At least 1 CPU / 1 GiB RAM, with headroom for Xray connections/rules |
