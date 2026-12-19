@@ -21,7 +21,7 @@ class NodeMigrationWizardTests(unittest.TestCase):
         command = self.command() + ('TLS_METHOD=existing; CERT_FILE=/fixture/cert.pem; KEY_FILE=/fixture/key.pem; '
                                    'node_migration_wizard; printf "RESULT=%s|%s|%s" "$PORT" "$NODE_DOMAIN" "$NODE_MIGRATION_TLS"')
         code, output = self.terminal(command, [
-            ('IP/CIDR панели, с которого разрешён ping (Enter — без ограничения): ', '\n'),
+            ('IP/CIDR панели для служебного TCP-порта и ping (Enter — внешний firewall): ', '\n'),
             ('Настроить TLS/XHTTP на ноде? y/n [n]: ', 'y\n'),
             ('Домен ноды: ', 'edge.example.com\n'),
             ('Использовать домен edge.example.com? y/n [y]: ', '\n')])
@@ -35,7 +35,7 @@ class NodeMigrationWizardTests(unittest.TestCase):
         before = self.command()
         data = (self.root / 'node.json').read_bytes()
         code, output = self.terminal(before + 'node_migration_wizard; printf "RESULT=%s|%s" "$PORT" "$NODE_MIGRATION_TLS"', [
-            ('IP/CIDR панели, с которого разрешён ping (Enter — без ограничения): ', '\n'),
+            ('IP/CIDR панели для служебного TCP-порта и ping (Enter — внешний firewall): ', '\n'),
             ('Настроить TLS/XHTTP на ноде? y/n [n]: ', 'n\n')])
         self.assertEqual(code, 0, output)
         self.assertIn('RESULT=7289|false', output)
@@ -73,7 +73,7 @@ class NodeMigrationWizardTests(unittest.TestCase):
             'node_effective_net_admin() { printf no; }; node_migration_wizard; '
             'node_net_admin_wizard "$2/candidate.json"; printf "NET-ADMIN=%s" "$NODE_NET_ADMIN"')
         code, output = self.terminal(command, [
-            ('IP/CIDR панели, с которого разрешён ping (Enter — без ограничения): ', '\n'),
+            ('IP/CIDR панели для служебного TCP-порта и ping (Enter — внешний firewall): ', '\n'),
             ('Настроить TLS/XHTTP на ноде? y/n [n]: ', 'n\n'),
             ('Добавить NET_ADMIN контейнеру ноды? y/n [n]: ', 'y\n')])
         self.assertEqual(code, 0, output)
