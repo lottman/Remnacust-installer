@@ -20,6 +20,15 @@ spec.loader.exec_module(guard)
 
 
 class NarrowActions(unittest.TestCase):
+    def test_api_port_is_restricted_to_panel_without_filtering_client_ports(self):
+        for panel, source in [('192.0.2.10', 'ip saddr 192.0.2.10/32'),
+                              ('2001:db8::1', 'ip6 saddr 2001:db8::1/128')]:
+            rules = guard.render(panel, 20174)
+            self.assertIn('tcp dport 20174 iifname "lo" accept', rules)
+            self.assertIn(f'tcp dport 20174 {source} accept', rules)
+            self.assertLess(rules.index(f'{source} accept'), rules.index('tcp dport 20174 drop'))
+            self.assertNotIn('tcp dport 8443', rules)
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

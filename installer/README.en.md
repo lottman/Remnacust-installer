@@ -77,7 +77,7 @@ Required empty answers are requested again. Domain confirmation defaults to `y`;
 | `--dns-credentials PATH` | Private INI file for the selected DNS provider |
 | `--server-ip IP[,IP]` | Public addresses for DNS validation, including NAT deployments |
 | `--node-domain DOMAIN` | Managed node HTTPS/XHTTP endpoint |
-| `--panel-ip IP[/CIDR]` | Restrict inbound ports and ICMP to the panel address, except SSH; this also restricts VPN client ports |
+| `--panel-ip IP[/CIDR]` | Restrict the node management TCP port and ping to the panel IP or subnet. VPN client ports are handled separately. |
 | `--net-admin`, `--no-net-admin` | Container capability selection; an enabled capability is retained on updates |
 | `--subscription-page`, `--no-subscription-page` | Explicit website installation/migration choice |
 | `--subscription-urls URLS` | One or two website addresses, comma-separated; not the panel CDN catalog |

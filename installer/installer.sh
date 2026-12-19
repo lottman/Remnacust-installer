@@ -185,7 +185,7 @@ Remnacust · installer.sh
   --cert-file PATH          Готовый fullchain.pem для --tls-method existing
   --key-file PATH           Его приватный ключ privkey.pem
   --dns-credentials PATH    Закрытый INI-файл выбранного DNS-провайдера
-  --panel-ip IP[/CIDR]      Разрешить обычный ping ноды только с этого адреса. Порты не фильтруются
+  --panel-ip IP[/CIDR]      Ограничить служебный TCP-порт и ping адресом панели
   --backup PATH             Каталог копии для restore-panel
   --yes                     Пропустить подтверждение выбранного действия
   --allow-disruption        upgrade-panel: пропустить диагностику автономности нод
@@ -2627,7 +2627,7 @@ certificate_wizard() {
     else
         if [[ -t 0 ]] && ! $YES; then
             [[ -n $PORT ]] || PORT=$(ask 'Порт API ноды' 2222)
-            [[ -n $PANEL_IP ]] || PANEL_IP=$(ask 'IP/CIDR панели, с которого разрешён ping (Enter — без ограничения)')
+            [[ -n $PANEL_IP ]] || PANEL_IP=$(ask 'IP/CIDR панели для служебного TCP-порта и ping (Enter — внешний firewall)')
         fi
         if [[ -t 0 && -z $NODE_DOMAIN ]] && ! $YES; then
             choice=$(ask_yes_no 'Настроить TLS/XHTTP на ноде?')
@@ -3098,17 +3098,15 @@ node_acl() {
         https_port=$(python3 -c 'import json,sys;s=json.load(open(sys.argv[1]));print(s.get("nodeSitePort",443) if s.get("nodeSiteMode")=="standalone" else 0)' "$STATE") || return $?
     fi
     if [[ $https_port != 0 && $(get nodeHttpRedirect 2>/dev/null) == True ]]; then site_options+=(--http-redirect); fi
-    local api_port inbound_port
+    local api_port
     api_port=$(get apiPort) || return $?
-    inbound_port=$(python3 -c 'import json,sys;s=json.load(open(sys.argv[1]));print(s.get("nodeInboundPort",8443) if s.get("nodeSiteMode")=="standalone" else "")' "$STATE") || return $?
     local -a control_options=(--api-port "$api_port")
-    [[ -z $inbound_port ]] || control_options+=(--inbound-port "$inbound_port")
     if [[ $https_port != 0 || ( -n $NODE_SITE_MODE && ( -f /etc/ufw/applications.d/remnacust-node-site || -f /etc/remnacust-node-firewall/state.json ) ) ]]; then
         python3 -I "$HELPER_ROOT/node_firewall.py" site --https-port "$https_port" "${site_options[@]}" || return $?
     fi
     command -v nft >/dev/null || package_step 'Сетевая защита ноды' install --no-install-recommends nftables || return $?
     python3 -I "$HELPER_ROOT/node_firewall.py" apply --panel "$PANEL_IP" --https-port "$https_port" --owner-root "$ROOT" "${control_options[@]}" "${site_options[@]}" || return $?
-    info "Ping разрешён с $PANEL_IP. Ограничений по портам в этом правиле нет."
+    info "Служебный TCP-порт $api_port и ping разрешены с $PANEL_IP."
     info 'Отмена ограничения: python3 /etc/remnacust-node-firewall/guard.py remove'
 }
 optimize_node_host() {

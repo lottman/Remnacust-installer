@@ -51,13 +51,20 @@ def network(value):
     return str(result)
 
 
-def render(panel):
+def render(panel, api_port=None):
     panel = network(panel)
     family = 'ip6' if ':' in panel else 'ip'
+    if api_port is not None and (type(api_port) is not int or not 1 <= api_port <= 65535):
+        raise ValueError('Invalid node API port')
+    api_rules = '' if api_port is None else (
+        f'  tcp dport {api_port} iifname "lo" accept\n'
+        f'  tcp dport {api_port} {family} saddr {panel} accept\n'
+        f'  tcp dport {api_port} drop\n'
+    )
     return f'''table inet {TABLE} {{
  chain input {{
   type filter hook input priority -10; policy accept;
-  icmp type echo-request jump ping
+{api_rules}  icmp type echo-request jump ping
   icmpv6 type echo-request jump ping
  }}
  chain ping {{
@@ -546,7 +553,7 @@ def uninstall(owner_root, api_port=None, https_port=0):
         print('; '.join([report, 'Owned guard removed; other firewall rules were not changed', *reports]))
 
 
-def apply(panel, https_port=0, control_ports=None, owner_root=None, *, http_redirect=None):
+def apply(panel, https_port=0, control_ports=None, owner_root=None, *, http_redirect=None, api_port=None):
     panel = network(panel)
     if type(https_port) is not int or not 0 <= https_port <= 65535:
         raise ValueError('Invalid HTTPS port')
@@ -560,7 +567,8 @@ def apply(panel, https_port=0, control_ports=None, owner_root=None, *, http_redi
         http_redirect = bool(previous_state.get('httpRedirect'))
     previous_owner = previous_state.get('ownerRoot', '')
     owner_root = previous_state.get('ownerRoot', '') if owner_root is None else str(Path(owner_root).resolve())
-    rules = render(panel)
+    api_port = previous_state.get('apiPort') if api_port is None else api_port
+    rules = render(panel, api_port)
     previous = run('nft', 'list', 'table', 'inet', TABLE, check=False)
     paths = [ROOT / 'guard.py', ROOT / 'state.json', UNIT]
     for path in paths:
@@ -572,7 +580,7 @@ def apply(panel, https_port=0, control_ports=None, owner_root=None, *, http_redi
         if control_ports:
             restore_control = control_access(panel, control_ports)
         write(ROOT / 'guard.py', Path(__file__).read_text())
-        state = {'panel': panel, 'httpsPort': https_port, 'controlPorts': control_ports, 'ownerRoot': owner_root}
+        state = {'panel': panel, 'httpsPort': https_port, 'controlPorts': control_ports, 'ownerRoot': owner_root, 'apiPort': api_port}
         if https_port and http_redirect:
             state['httpRedirect'] = True
         if previous_owner == owner_root and previous_state.get('publicTcpPorts'):
@@ -646,7 +654,7 @@ def main():
         fcntl.flock(file, fcntl.LOCK_EX)
         if args.action == 'apply':
             ports = [value for value in (args.api_port, args.inbound_port) if value is not None] or None
-            apply(args.panel, args.https_port, ports, args.owner_root, http_redirect=args.http_redirect)
+            apply(args.panel, args.https_port, ports, args.owner_root, http_redirect=args.http_redirect, api_port=args.api_port)
         elif args.action == 'remove-control':
             state = json.loads((ROOT / 'state.json').read_text())
             if not args.owner_root or state.get('ownerRoot') != str(Path(args.owner_root).resolve()) or args.api_port not in state.get('controlPorts', []):
@@ -656,6 +664,8 @@ def main():
             if ufw and profile.exists():
                 control_access(state['panel'], state['controlPorts'], remove=True)
             state['controlPorts'] = []
+            state.pop('apiPort', None)
+            replace_table(render(state['panel']))
             write(ROOT / 'state.json', json.dumps(state))
         elif args.action == 'site':
             site_access(args.https_port, http_redirect=bool(args.http_redirect))
@@ -668,7 +678,7 @@ def main():
                     raise
         elif args.action == 'restore':
             state = json.loads((ROOT / 'state.json').read_text())
-            replace_table(render(state['panel']))
+            replace_table(render(state['panel'], state.get('apiPort')))
         elif args.action in ('acme-open', 'acme-close'):
             acme_window(args.action == 'acme-open')
 

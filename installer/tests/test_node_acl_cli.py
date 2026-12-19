@@ -82,7 +82,7 @@ class NodeAclCliTests(unittest.TestCase):
         self.assertEqual(self.calls(), [
             ['site', '--https-port', '4433'],
             ['apply', '--panel', '192.0.2.10', '--https-port', '4433', '--owner-root', str(self.root),
-             '--api-port', '2222', '--inbound-port', '8444']])
+             '--api-port', '2222']])
 
     def test_kept_tls_migration_detaches_old_firewall_renewal_hooks(self):
         (self.root / 'node.json').write_text(json.dumps({'apiPort': 2222}))

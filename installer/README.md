@@ -107,7 +107,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/lottman/Remnacust-installer/
 | `--dns-credentials PATH` | Закрытый INI выбранного DNS-провайдера. |
 | `--server-ip IP[,IP]` | Публичные адреса для проверки DNS, в том числе за NAT. |
 | `--node-domain DOMAIN` | Управляемый HTTPS/XHTTP endpoint ноды. |
-| `--panel-ip IP[/CIDR]` | Ограничение всех входящих портов и ICMP адресом панели, кроме SSH. Включает VPN/CDN-порты; не подходит для прямого доступа остальных клиентов к ноде. |
+| `--panel-ip IP[/CIDR]` | Доступ к служебному TCP-порту ноды и ping только с IP/CIDR панели. Клиентские порты VPN обслуживаются отдельно. |
 | `--net-admin`, `--no-net-admin` | Выбор capability контейнера; включённое право сохраняется при обновлении. |
 | `--subscription-page`, `--no-subscription-page` | Установка/перенос сайта подписки либо отказ. |
 | `--subscription-urls URLS` | Один или два адреса сайта через запятую; это не каталог CDN панели. |
