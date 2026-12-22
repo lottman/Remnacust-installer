@@ -34,7 +34,7 @@ Checked on **December 13, 2026**:
 
 | Component | Version |
 | --- | --- |
-| [Installer / Docker bundle](https://github.com/lottman/Remnacust-installer/releases/tag/v1.2.241) | 1.2.241 |
+| [Installer / Docker bundle](https://github.com/lottman/Remnacust-installer/releases/tag/v1.2.242) | 1.2.242 |
 | [Panel / subscription website](https://github.com/lottman/Remnacust-panel/releases/tag/v1.1.7.183) | 1.1.7.183 |
 | [Node](https://github.com/lottman/Remnacust-node/releases/tag/v1.1.45) | 1.1.45 |
 | [Core / editor](https://github.com/lottman/Remnacust-core/releases/tag/v1.1.25) | 1.1.25, Xray v26.11.9 |
@@ -47,7 +47,7 @@ Panel 1.1.7.183 and Node 1.1.45 support node IPv4 and IPv6 discovery. A successf
 
 | Item | Minimum or planning allocation |
 | --- | --- |
-| Installer 1.2.241 OS | Ubuntu 22.04 / 24.04 / 26.04 LTS; Debian 12 / 13 |
+| Installer 1.2.242 OS | Ubuntu 22.04 / 24.04 / 26.04 LTS; Debian 12 / 13 |
 | Architecture | Linux amd64 or arm64 |
 | Panel with database/cache | At least 2 CPU, 2 GiB RAM and 20 GiB storage; 4 CPU / 4 GiB recommended, plus backup headroom |
 | Node | At least 1 CPU / 1 GiB RAM, with headroom for Xray connections/rules |
