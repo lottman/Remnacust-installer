@@ -10,7 +10,7 @@ cat > "$directory/installer.sh" <<'REMNACUST_INSTALLER_PAYLOAD_V1'
 set -Eeuo pipefail
 umask 077
 export PYTHONDONTWRITEBYTECODE=1
-HELPER_BUNDLE_SHA256='e7e40face753fc8cc0a279572a19819ebf9e5227fc56029881a910d82dd4d0f4'
+HELPER_BUNDLE_SHA256='5e9e12ca9d6adcdbc1edec3a35dde53bcc87d9611d67e442fe235be04c7c0d91'
 ENTRY_SCRIPT_PATH="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/${BASH_SOURCE[0]##*/}"
 HELPER_ROOT='' HELPER_ENTRY='' INSTALLED_HELPER_ROOT=''
 
@@ -4443,7 +4443,7 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi
 # DATA xNwZR+0RQNXuNSPQXkfNMIx623EQNLeBvsO+C85yslYad7f6ZXyltT0AogCBC8J11Gr3gGzCMOzE0Rjk0qAZjrdAhQQCGXejdhyM
 # DATA trcjaNkBkTzqNwedHL2sxjfDy1WwiNaxWiCHMj0NBG6rA1u2F8ImClrj3hboPEHQb4XA9JvjcX8cbkXbAFW72wKNLtwGXTrc6rVg
 # DATA X/WaeaWEvUSbsBbrlYIeqOBli7ENSwyLAWOFwRiETgA8btwG4b8dAPPo9APASht4Xbe5BbwVKDgGXW0QtcZAIlG8taGvPiBgNvhq
-# DATA JyRG+nrNN+8SFTbajXYPJNad94Pf/fs29r9RwP8N7v/ug3aWt/9bv7P//63r/36GtSKCma8OXSwk4U3K/2LpoGQ6XZHCUffT8Zhq
+# DATA JyRG+nrNN+8SFTbajXYPOMCd94Pf/fs29r9RwP8N7v/ug3aWt/9bv7P//63r/36GtSKCma8OXSwk4U3K/2LpoGQ6XZHCUffT8Zhq
 # DATA pDE9+WGK9wjeV/eXr+dU3+LFYpaqL5e/SObqM150M0lG6muS/ubFga9Wy2Si6wMHC/RT6K/xdG5/55LBmJ9wsrd/hrdelDnMKt7z
 # DATA 4+OzgxNMzqh8M/uhf3Lw8mhv//Xp2fCLgxevDk5Oh1+2voFmB0fPqM0Pffg0XNdq72j/i+MTutGcXLV4Qmwx2qh+Oq39Mbccfvb6
 # DATA 6NmLg+HpF3vAZXcr9i0glR9t1Lznhy8OTjEdpZLf4BXO8xRVFb/Zbom807zsN0dLsC8vrhiLDd/RhizdHjlRn3KiRLe0bG/lwrct
@@ -6438,7 +6438,7 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi
 # DATA TsVQlCUSJj4rQ0uamd2QcZCZD5HyvPhm2v1+e6/bz7iPZrbsKsAbNL0AVJtm3Gf03ownGJeSG8HBrPws/oGnpf4JQlVxM+2e9NjG
 # DATA uuiiS26jm2/9GZzFt04o3w25ldDaVrDVkCsEaEUnVRAVVexQWB0HNJdm3sC3yLyBX8WA8TecHf6OM8HfcdQlOnq4XqIgE2cSgPfd
 # DATA qjj4Cb/zSPMvHtXsSjzqtCDdbAhXt+pcFfCK0MUitqYuq1hBh1U5bNmFmWsso0SNP4EX8Wevo+cmhEpPemm3qOLc31x/rj/Xn+vP
-# DATA 9ef6c/25/lx/rj/Xn+vP9ef6c/25/lx/rj/Xn+vP9ef6c/25/lx/rj/Xn+vP9ef6c/25/lx/rj/Xn+tP6PO/Abp7rvkAoA8A
+# DATA 9ef6c/25/lx/rj/Xn+vP9ef6c/25/lx/rj/Xn+vP9ef6c/25/lx/rj/Xn+vP9ef6c/25/lx/rj/Xn+tP6PO/AZ8opeAAoA8A
 # END_REMNACUST_HELPERS_V1
 REMNACUST_INSTALLER_PAYLOAD_V1
 if [[ $EUID == 0 ]]; then
